@@ -7,7 +7,35 @@ on:
 
 jobs:
 
+  ci:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - java: 14
+            scala: 2
+          - java: 11
+            scala: 3
+
+    name: Scala v${{ matrix.scala }} / Java v${{ matrix.java }}
+    steps:
+
+      - name: Git checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Scala
+        uses: japgolly/setup-everything-scala@v4.1
+        with:
+          java-version: corretto:${{ matrix.java }}
+
+      - name: Build and test
+        shell: bash
+        run: sbt++field scala${{ matrix.scala }} test
+
   release:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
 
@@ -17,7 +45,7 @@ jobs:
       - name: Setup Scala
         uses: japgolly/setup-everything-scala@v4.1
         with:
-          java-version: adopt@1.11
+          java-version: corretto:11
 
       - name: Release
         run: sbt ci-release

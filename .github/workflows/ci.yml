@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches:
-      - '**'
+      - main
     tags-ignore:
       - v*.*.*
 
@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
         include:
           - java: 14
@@ -30,8 +31,8 @@ jobs:
       - name: Setup Scala
         uses: japgolly/setup-everything-scala@v4.1
         with:
-          java-version: adopt@1.${{ matrix.java }}
+          java-version: corretto:${{ matrix.java }}
 
       - name: Build and test
         shell: bash
-        run: sbt++field scala${{ matrix.scala }} clean test
+        run: sbt++field scala${{ matrix.scala }} test
