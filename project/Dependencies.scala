@@ -8,9 +8,9 @@ object Dependencies {
 
     // Externally observable
     val cats                  = "2.13.0"
-    val microlibs             = "4.2.1"
+    val microlibs             = "4.3.0"
     val scala2                = "2.13.18"
-    val scala3                = "3.3.7"
+    val scala3                = "3.3.9"
 
     // Internal
     val betterMonadicFor      = "0.3.1"
