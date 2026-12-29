@@ -23,17 +23,27 @@ object Hocon {
     * `application.properties`.
     */
   def load[F[_]]()(implicit F: Applicative[F]): Seq[ConfigSource[F]] = {
-    val main: ConfigSource[F] =
-      sys.props.get("config.resource").map(resource[F](_))
-        .orElse(sys.props.get("config.file").map(file[F](_)))
-        .orElse(sys.props.get("config.url").map(url[F](_)))
-        .getOrElse(resource[F]("application.conf"))
+    val main: Seq[ConfigSource[F]] =
+      sys.props.get("config.resource").map(r => Seq(resource[F](r)))
+        .orElse(sys.props.get("config.file").map(f => Seq(file[F](f))))
+        .orElse(sys.props.get("config.url").map(u => Seq(url[F](u))))
+        .getOrElse {
+          // Default = application.{conf,json,properties}
+          var app = Seq.empty[ConfigSource[F]]
+          for (ext <- List("conf", "json", "properties")) {
+            val filename = "application." + ext
+            val config = ConfigFactory.parseResources(filename)
+            if (!config.root.entrySet.isEmpty) {
+              app :+= wrap(ConfigSourceName(filename), config)
+            }
+          }
+          if (app.isEmpty)
+            Seq(resource[F]("application.conf"))
+          else
+            app
+        }
 
-    Seq(
-      ConfigSource.system[F],
-      main,
-      resource[F]("reference.conf"),
-    )
+    ConfigSource.system[F] +: main :+ resource[F]("reference.conf")
   }
 
   def url[F[_]](url: String)(implicit F: Applicative[F]): ConfigSource[F] =

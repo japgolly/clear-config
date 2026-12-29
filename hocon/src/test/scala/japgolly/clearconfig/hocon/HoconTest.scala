@@ -44,5 +44,11 @@ object HoconTest extends TestSuite {
       assertSourceError(Hocon.resource[Id]("broken.conf"), "Could not resolve substitution")
     }
 
+    "load" - {
+      val sources = Hocon.load[Id]()
+      val names = sources.map(_.name.value)
+      assertSeq(names)(ConfigSourceName.system.value, "application.conf", "application.properties", "reference.conf")
+    }
+
   }
 }
