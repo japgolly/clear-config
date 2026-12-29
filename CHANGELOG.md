@@ -1,6 +1,6 @@
 ### 3.4.0
 
-* Added HOCON support
+* Added HOCON support (see README for usage)
 
 ### 3.3.0
 
