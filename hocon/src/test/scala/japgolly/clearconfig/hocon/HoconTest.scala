@@ -63,6 +63,77 @@ object HoconTest extends TestSuite {
       assertSourceError(Hocon.resource[Id]("broken.conf"), "Could not resolve substitution")
     }
 
+    "invalidUrl" - {
+      "url" - {
+        val src = Hocon.url[Id]("not a valid url")
+        assertEq(src.name.value, "not a valid url")
+        assertSourceError(src, "no protocol")
+      }
+
+      "loadWithConfigUrl" - {
+        val key  = "config.url"
+        val prev = sys.props.get(key)
+        try {
+          sys.props(key) = "not a valid url"
+          val sources = Hocon.load[Id]()
+          val result  = ConfigDef.need[Int]("foo.bar").run(sources)
+          result match {
+            case ConfigResult.PreparationFailure(name, err) =>
+              assertEq(name.value, "not a valid url")
+              assertContains(err, "no protocol")
+            case other =>
+              fail(s"Expected PreparationFailure, got: $other")
+          }
+        } finally {
+          prev match {
+            case Some(v) => sys.props(key) = v
+            case None    => sys.props.remove(key); ()
+          }
+        }
+      }
+    }
+
+    "malformedSyntax" - {
+      "defaultAppLayers" - {
+        val layers  = Hocon.defaultAppLayers("malformed")
+        val sources = Hocon.resolveLayers[Id](
+          systemSource = ConfigSource.empty[Id](ConfigSourceName.system.value),
+          systemConfig = () => ConfigFactory.empty(),
+          layers       = layers,
+        )
+        val result = ConfigDef.need[Int]("foo.bar").run(sources)
+        result match {
+          case ConfigResult.PreparationFailure(name, err) =>
+            assertEq(name.value, "malformed.conf")
+            assertContains(err, "malformed.conf")
+          case other =>
+            fail(s"Expected PreparationFailure, got: $other")
+        }
+      }
+
+      "loadWithConfigResource" - {
+        val key  = "config.resource"
+        val prev = sys.props.get(key)
+        try {
+          sys.props(key) = "malformed.conf"
+          val sources = Hocon.load[Id]()
+          val result  = ConfigDef.need[Int]("foo.bar").run(sources)
+          result match {
+            case ConfigResult.PreparationFailure(name, err) =>
+              assertEq(name.value, "malformed.conf")
+              assertContains(err, "malformed.conf")
+            case other =>
+              fail(s"Expected PreparationFailure, got: $other")
+          }
+        } finally {
+          prev match {
+            case Some(v) => sys.props(key) = v
+            case None    => sys.props.remove(key); ()
+          }
+        }
+      }
+    }
+
     "load" - {
       val sources = Hocon.load[Id]()
       val names = sources.highToLowPri.map(_.name.value)

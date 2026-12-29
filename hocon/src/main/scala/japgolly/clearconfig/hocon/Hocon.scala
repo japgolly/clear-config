@@ -32,27 +32,39 @@ object Hocon {
           Seq(ConfigSourceName(file.getName) -> (() => ConfigFactory.parseFile(file)))
         })
         .orElse(sys.props.get("config.url").map { u =>
-          val url = new URL(u)
-          Seq(ConfigSourceName(url.getFile) -> (() => ConfigFactory.parseURL(url)))
-        })
-        .getOrElse {
-          // Default = application.{conf,json,properties}
-          var app = Seq.empty[(ConfigSourceName, () => Config)]
-          for (ext <- List("conf", "json", "properties")) {
-            val filename = "application." + ext
-            val config = ConfigFactory.parseResources(filename)
-            if (!config.root.entrySet.isEmpty) {
-              app :+= (ConfigSourceName(filename) -> (() => config))
-            }
+          try {
+            val url = new URL(u)
+            Seq(ConfigSourceName(url.getFile) -> (() => ConfigFactory.parseURL(url)))
+          } catch {
+            case NonFatal(e) =>
+              Seq(ConfigSourceName(u) -> (() => throw e))
           }
-          if (app.isEmpty)
-            Seq(ConfigSourceName("application.conf") -> (() => ConfigFactory.parseResources("application.conf")))
-          else
-            app
-        }
+        })
+        .getOrElse(defaultAppLayers())
 
     val layers = main :+ (ConfigSourceName("reference.conf") -> (() => ConfigFactory.parseResources("reference.conf")))
     resolveLayers[F](ConfigSource.system[F], () => systemPropertiesConfig(), layers)
+  }
+
+  private[hocon] def defaultAppLayers(baseName: String = "application"): Seq[(ConfigSourceName, () => Config)] = {
+    // Default = application.{conf,json,properties}
+    var app = Seq.empty[(ConfigSourceName, () => Config)]
+    for (ext <- List("conf", "json", "properties")) {
+      val filename = s"$baseName.$ext"
+      try {
+        val config = ConfigFactory.parseResources(filename)
+        if (!config.root.entrySet.isEmpty) {
+          app :+= (ConfigSourceName(filename) -> (() => config))
+        }
+      } catch {
+        case NonFatal(e) =>
+          app :+= (ConfigSourceName(filename) -> (() => throw e))
+      }
+    }
+    if (app.isEmpty)
+      Seq(ConfigSourceName(s"$baseName.conf") -> (() => ConfigFactory.parseResources(s"$baseName.conf")))
+    else
+      app
   }
 
   private def systemPropertiesConfig(): Config = {
@@ -235,7 +247,12 @@ object Hocon {
   }
 
   def url[F[_]](url: String)(implicit F: Applicative[F]): ConfigSource[F] =
-    this.url(new URL(url))
+    try
+      this.url(new URL(url))
+    catch {
+      case NonFatal(e) =>
+        ConfigSource(ConfigSourceName(url), F.point(Left(errorMessage(e))))
+    }
 
   def url[F[_]](url: URL)(implicit F: Applicative[F]): ConfigSource[F] = {
     val name = ConfigSourceName(url.getFile)
