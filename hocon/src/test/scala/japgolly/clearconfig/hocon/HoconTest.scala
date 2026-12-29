@@ -1,6 +1,8 @@
 package japgolly.clearconfig.hocon
 
 import cats.Id
+import cats.implicits._
+import com.typesafe.config.ConfigFactory
 import japgolly.clearconfig._
 import japgolly.microlibs.stdlib_ext.StdlibExt._
 import japgolly.microlibs.testutil.TestUtil._
@@ -22,6 +24,19 @@ object HoconTest extends TestSuite {
     assertContains(a, expect)
   }
 
+  private def layeredSources(
+    sysProps: Map[String, String],
+    layers: (String, String)*,
+  ): ConfigSources[Id] = {
+    val props = new java.util.Properties
+    sysProps.foreach { case (k, v) => props.setProperty(k, v); () }
+    Hocon.resolveLayers[Id](
+      systemSource = ConfigSource.manual[Id](ConfigSourceName.system.value, sysProps),
+      systemConfig = () => ConfigFactory.parseProperties(props),
+      layers       = layers.map { case (name, hocon) => ConfigSourceName(name) -> (() => ConfigFactory.parseString(hocon)) },
+    )
+  }
+
   override def tests = Tests {
     "reference" - {
       assertSourceContents(Hocon.resource[Id]("reference.conf"))(
@@ -31,6 +46,8 @@ object HoconTest extends TestSuite {
         "data-center-east.cluster-size" -> "6",
         "data-center-east.name" -> "east",
         "list" -> "[1, abc]",
+        "my.host" -> "localhost",
+        "my.url" -> "http://localhost:8080",
       )
     }
 
@@ -38,6 +55,7 @@ object HoconTest extends TestSuite {
       assertSourceContents(Hocon.resource[Id]("application.conf"))(
         "foo.bar" -> "9000",
         "uses_env_var" -> "bar",
+        "my.host" -> "prod.example.com",
       )
     }
 
@@ -49,6 +67,215 @@ object HoconTest extends TestSuite {
       val sources = Hocon.load[Id]()
       val names = sources.highToLowPri.map(_.name.value)
       assertSeq(names)(ConfigSourceName.system.value, "application.conf", "application.properties", "reference.conf")
+
+      val configDef = (
+        ConfigDef.need[Int]("foo.bar"),
+        ConfigDef.need[String]("my.host"),
+        ConfigDef.need[String]("my.url"),
+        ConfigDef.need[Int]("app-prop"),
+      ).tupled <* Hocon.loadConfigDef
+
+      val ((fooBar, host, url, appProp), report) = configDef.withReport.run(sources).getOrDie()
+      assertEq(fooBar, 9000)
+      assertEq(host, "prod.example.com")
+      assertEq(url, "http://prod.example.com:8080")
+      assertEq(appProp, 123)
+
+      assertMultiline(
+        report.mapUnused(_.withoutSources(ConfigSourceName.system)).full,
+        """
+          |4 sources (highest to lowest priority):
+          |  - System
+          |  - application.conf
+          |  - application.properties
+          |  - reference.conf
+          |
+          |Used keys (7):
+          |+-----------------+------------------+------------------------+------------------------------+
+          || Key             | application.conf | application.properties | reference.conf               |
+          |+-----------------+------------------+------------------------+------------------------------+
+          || app-prop        |                  | 123                    |                              |
+          || config.file     |                  |                        |                              |
+          || config.resource |                  |                        |                              |
+          || config.url      |                  |                        |                              |
+          || foo.bar         | 9000             |                        |                              |
+          || my.host         | prod.example.com |                        | localhost                    |
+          || my.url          |                  |                        | http://prod.example.com:8080 |
+          |+-----------------+------------------+------------------------+------------------------------+
+          |
+          |Unused keys (7):
+          |+----------------------------------+------------------+------------------+
+          || Key                              | application.conf | reference.conf   |
+          |+----------------------------------+------------------+------------------+
+          || data-center-east.cluster-size    |                  | 6                |
+          || data-center-east.name            |                  | east             |
+          || data-center-generic.cluster-size |                  | 6                |
+          || list                             |                  | [1, abc]         |
+          || test-example-1.foo               |                  | This is a string |
+          || test-example-1.nested.bar        |                  | 123              |
+          || uses_env_var                     | bar              |                  |
+          |+----------------------------------+------------------+------------------+
+        """.stripMargin.trim
+      )
+    }
+
+    "crossFileSubstitutions" - {
+      "appAndRefAndSystem" - {
+        val sources = layeredSources(
+          sysProps = Map(
+            "env.name" -> "staging",
+            "base.dir" -> "/srv/app",
+          ),
+          "application.conf" ->
+            """
+              |my.host = "prod.example.com"
+              |log.dir = ${base.dir}"/logs/"${env.name}
+              |from.ref = ${ref.only}"-extended"
+              |items = ${items} ["c", "d"]
+              |self.concat = "hello"
+              |self.concat = ${self.concat}" world"
+              |dc.east = ${dc.generic} { name = "east" }
+            """.stripMargin,
+          "reference.conf" ->
+            """
+              |env.name = "dev"
+              |base.dir = "/var/app"
+              |ref.only = "base"
+              |my.host = "localhost"
+              |my.url = "http://"${my.host}":8080/"${env.name}
+              |items = ["a", "b"]
+              |dc.generic = { cluster-size = 6 }
+              |unused.key = "ignored"
+            """.stripMargin,
+        )
+
+        val configDef = (
+          ConfigDef.need[String]("my.host"),
+          ConfigDef.need[String]("my.url"),
+          ConfigDef.need[String]("log.dir"),
+          ConfigDef.need[String]("from.ref"),
+          ConfigDef.need[List[String]]("items"),
+          ConfigDef.need[String]("self.concat"),
+          ConfigDef.need[Int]("dc.east.cluster-size"),
+          ConfigDef.need[String]("dc.east.name"),
+        ).tupled
+
+        val ((host, url, logDir, fromRef, items, selfConcat, clusterSize, dcName), report) =
+          configDef.withReport.run(sources).getOrDie()
+
+        assertEq(host, "prod.example.com")
+        assertEq(url, "http://prod.example.com:8080/staging")
+        assertEq(logDir, "/srv/app/logs/staging")
+        assertEq(fromRef, "base-extended")
+        assertEq(items, List("a", "b", "c", "d"))
+        assertEq(selfConcat, "hello world")
+        assertEq(clusterSize, 6)
+        assertEq(dcName, "east")
+
+        assertMultiline(
+          report.full,
+          """
+            |3 sources (highest to lowest priority):
+            |  - System
+            |  - application.conf
+            |  - reference.conf
+            |
+            |Used keys (8):
+            |+----------------------+-----------------------+--------------------------------------+
+            || Key                  | application.conf      | reference.conf                       |
+            |+----------------------+-----------------------+--------------------------------------+
+            || dc.east.cluster-size | 6                     |                                      |
+            || dc.east.name         | east                  |                                      |
+            || from.ref             | base-extended         |                                      |
+            || items                | [a, b, c, d]          | [a, b]                               |
+            || log.dir              | /srv/app/logs/staging |                                      |
+            || my.host              | prod.example.com      | localhost                            |
+            || my.url               |                       | http://prod.example.com:8080/staging |
+            || self.concat          | hello world           |                                      |
+            |+----------------------+-----------------------+--------------------------------------+
+            |
+            |Unused keys (5):
+            |+-------------------------+----------+----------------+
+            || Key                     | System   | reference.conf |
+            |+-------------------------+----------+----------------+
+            || base.dir                | /srv/app | /var/app       |
+            || dc.generic.cluster-size |          | 6              |
+            || env.name                | staging  | dev            |
+            || ref.only                |          | base           |
+            || unused.key              |          | ignored        |
+            |+-------------------------+----------+----------------+
+          """.stripMargin.trim
+        )
+      }
+
+      "systemOverridesApp" - {
+        val sources = layeredSources(
+          sysProps = Map(
+            "my.host" -> "override.example.com",
+            "app.port" -> "9999",
+          ),
+          "application.conf" ->
+            """
+              |my.host = "prod.example.com"
+              |app.port = 8080
+              |app.url = "http://"${my.host}":"${app.port}
+            """.stripMargin,
+          "reference.conf" ->
+            """
+              |my.host = "localhost"
+              |my.url = "http://"${my.host}":8080"
+            """.stripMargin,
+        )
+
+        val configDef = (
+          ConfigDef.need[String]("my.host"),
+          ConfigDef.need[Int]("app.port"),
+          ConfigDef.need[String]("app.url"),
+          ConfigDef.need[String]("my.url"),
+        ).tupled
+
+        val ((host, port, appUrl, refUrl), report) =
+          configDef.withReport.run(sources).getOrDie()
+
+        assertEq(host, "override.example.com")
+        assertEq(port, 9999)
+        assertEq(appUrl, "http://override.example.com:9999")
+        assertEq(refUrl, "http://override.example.com:8080")
+
+        assertMultiline(
+          report.full,
+          """
+            |3 sources (highest to lowest priority):
+            |  - System
+            |  - application.conf
+            |  - reference.conf
+            |
+            |Used keys (4):
+            |+----------+----------------------+----------------------------------+----------------------------------+
+            || Key      | System               | application.conf                 | reference.conf                   |
+            |+----------+----------------------+----------------------------------+----------------------------------+
+            || app.port | 9999                 | 8080                             |                                  |
+            || app.url  |                      | http://override.example.com:9999 |                                  |
+            || my.host  | override.example.com | prod.example.com                 | localhost                        |
+            || my.url   |                      |                                  | http://override.example.com:8080 |
+            |+----------+----------------------+----------------------------------+----------------------------------+
+            |
+            |Unused keys (0):
+            |No data to report.
+          """.stripMargin.trim
+        )
+      }
+
+      "unresolvedOnlyFailsBrokenLayer" - {
+        val sources = layeredSources(
+          sysProps = Map.empty,
+          "application.conf" -> "bad = ${does.not.exist}",
+          "reference.conf"   -> "good = 42",
+        )
+        val Seq(_, appSrc, refSrc) = sources.highToLowPri
+        assertSourceError(appSrc, "Could not resolve substitution")
+        assertSourceContents(refSrc)("good" -> "42")
+      }
     }
 
     "demo" - {

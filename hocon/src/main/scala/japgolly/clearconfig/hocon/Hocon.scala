@@ -1,15 +1,19 @@
 package japgolly.clearconfig.hocon
 
 import cats.Applicative
-import com.typesafe.config.{Config, ConfigFactory}
+import com.typesafe.config.{Config, ConfigException, ConfigFactory, ConfigObject, ConfigResolveOptions, ConfigValue}
 import japgolly.clearconfig._
 import java.io.File
 import java.net.URL
-import scala.annotation.nowarn
+import java.util.Properties
+import scala.annotation.tailrec
 import scala.jdk.CollectionConverters._
 import scala.util.control.NonFatal
 
 object Hocon {
+
+  private val AllowUnresolved =
+    ConfigResolveOptions.defaults().setAllowUnresolved(true)
 
   /** [[ConfigDef]] for system properties read in [[load()]]. */
   def loadConfigDef: ConfigDef[Unit] =
@@ -21,28 +25,213 @@ object Hocon {
 
   /** This is similar behaviour to [[ConfigFactory.load()]]. */
   def load[F[_]]()(implicit F: Applicative[F]): ConfigSources[F] = {
-    val main: Seq[ConfigSource[F]] =
-      sys.props.get("config.resource").map(r => Seq(resource[F](r)))
-        .orElse(sys.props.get("config.file").map(f => Seq(file[F](f))))
-        .orElse(sys.props.get("config.url").map(u => Seq(url[F](u))))
+    val main: Seq[(ConfigSourceName, () => Config)] =
+      sys.props.get("config.resource").map(r => Seq(ConfigSourceName(r) -> (() => ConfigFactory.parseResources(r))))
+        .orElse(sys.props.get("config.file").map { f =>
+          val file = new File(f)
+          Seq(ConfigSourceName(file.getName) -> (() => ConfigFactory.parseFile(file)))
+        })
+        .orElse(sys.props.get("config.url").map { u =>
+          val url = new URL(u)
+          Seq(ConfigSourceName(url.getFile) -> (() => ConfigFactory.parseURL(url)))
+        })
         .getOrElse {
           // Default = application.{conf,json,properties}
-          var app = Seq.empty[ConfigSource[F]]
+          var app = Seq.empty[(ConfigSourceName, () => Config)]
           for (ext <- List("conf", "json", "properties")) {
             val filename = "application." + ext
             val config = ConfigFactory.parseResources(filename)
             if (!config.root.entrySet.isEmpty) {
-              app :+= wrap(ConfigSourceName(filename), config)
+              app :+= (ConfigSourceName(filename) -> (() => config))
             }
           }
           if (app.isEmpty)
-            Seq(resource[F]("application.conf"))
+            Seq(ConfigSourceName("application.conf") -> (() => ConfigFactory.parseResources("application.conf")))
           else
             app
         }
 
-    val all = ConfigSource.system[F] +: main :+ resource[F]("reference.conf")
+    val layers = main :+ (ConfigSourceName("reference.conf") -> (() => ConfigFactory.parseResources("reference.conf")))
+    resolveLayers[F](ConfigSource.system[F], () => systemPropertiesConfig(), layers)
+  }
+
+  private def systemPropertiesConfig(): Config = {
+    val src  = System.getProperties
+    val copy = new Properties
+    src.synchronized {
+      for (e <- src.entrySet.asScala) {
+        if (!e.getKey.toString.startsWith("java.version.")) {
+          copy.put(e.getKey, e.getValue)
+          ()
+        }
+      }
+    }
+    ConfigFactory.parseProperties(copy)
+  }
+
+  private[hocon] def resolveLayers[F[_]](
+    systemSource: ConfigSource[F],
+    systemConfig: () => Config,
+    layers: Seq[(ConfigSourceName, () => Config)],
+  )(implicit F: Applicative[F]): ConfigSources[F] = {
+    val parsedSystem: Either[String, Config] =
+      try Right(systemConfig())
+      catch { case NonFatal(e) => Left(errorMessage(e)) }
+
+    val parsedLayers: Vector[(ConfigSourceName, Either[String, Config])] =
+      layers.iterator.map { case (name, mkConfig) =>
+        val res =
+          try Right(mkConfig())
+          catch { case NonFatal(e) => Left(errorMessage(e)) }
+        (name, res)
+      }.toVector
+
+    val allValid: Vector[Config] =
+      parsedSystem.toOption.toVector ++ parsedLayers.collect { case (_, Right(c)) => c }
+
+    val mergedResolved: Config =
+      allValid.foldRight(ConfigFactory.empty())(_.withFallback(_)).resolve(AllowUnresolved)
+
+    val mergedClean: Config =
+      stripUnresolved(mergedResolved.root).toConfig
+
+    val mergedMap: Map[String, String] =
+      configToMap(mergedClean)
+
+    var higherKeys: Set[String] =
+      parsedSystem.toOption.map(configToMap(_).keySet).getOrElse(Set.empty)
+
+    val fileSources: Vector[ConfigSource[F]] =
+      parsedLayers.zipWithIndex.map { case ((name, parsed), idx) =>
+        val prepare: F[Either[String, ConfigStore[F]]] = F.point {
+          parsed.flatMap { layerCfg =>
+            try {
+              val layerPaths         = collectPaths(layerCfg)
+              val layerWithMerged    = layerCfg.withFallback(mergedClean).resolve()
+              val layerWithMergedMap = collectLeafValues(layerWithMerged.root, layerPaths)
+              val layerKeys          = layerWithMergedMap.keySet
+
+              val shadowedKeys = layerKeys & higherKeys
+              val selfMap: Map[String, String] =
+                if (shadowedKeys.isEmpty)
+                  Map.empty
+                else {
+                  val lowerConfigs = layerCfg +: parsedLayers.drop(idx + 1).collect { case (_, Right(c)) => c }
+                  val lowerMerged  = lowerConfigs.foldRight(ConfigFactory.empty())(_.withFallback(_))
+                  configToMap(lowerMerged.resolve(AllowUnresolved))
+                }
+
+              val layerMap: Map[String, String] =
+                layerKeys.iterator.flatMap { k =>
+                  val v =
+                    if (higherKeys.contains(k))
+                      selfMap.get(k).orElse(layerWithMergedMap.get(k))
+                    else
+                      mergedMap.get(k)
+                  v.map(k -> _)
+                }.toMap
+
+              higherKeys ++= layerKeys
+              Right(ConfigStore.ofMap[F](layerMap))
+            } catch {
+              case NonFatal(e) => Left(errorMessage(e))
+            }
+          }
+        }
+        ConfigSource(name, prepare)
+      }
+
+    val all = systemSource +: fileSources
     ConfigSources.highToLowPri(all: _*)
+  }
+
+  private def stripUnresolved(obj: ConfigObject): ConfigObject = {
+    val entries =
+      try obj.entrySet.asScala
+      catch { case _: ConfigException.NotResolved => return ConfigFactory.empty().root }
+
+    var res = ConfigFactory.empty().root
+    for (e <- entries) {
+      val cleaned: Option[ConfigValue] = e.getValue match {
+        case child: ConfigObject =>
+          val c = stripUnresolved(child)
+          if (c.isEmpty) None else Some(c)
+        case v =>
+          try {
+            v.unwrapped
+            Some(v)
+          } catch {
+            case _: ConfigException.NotResolved => None
+          }
+      }
+      cleaned.foreach(v => res = res.withValue(e.getKey, v))
+    }
+    res
+  }
+
+  private def collectPaths(root: Config): Vector[Vector[String]] = {
+    val b = Vector.newBuilder[Vector[String]]
+
+    def visitObject(path: Vector[String], obj: ConfigObject): Unit = {
+      val entries =
+        try obj.entrySet.asScala
+        catch {
+          case _: ConfigException.NotResolved =>
+            if (path.nonEmpty) {
+              b += path
+              ()
+            }
+            return
+        }
+      for (e <- entries) {
+        val nextPath = path :+ e.getKey
+        e.getValue match {
+          case child: ConfigObject => visitObject(nextPath, child)
+          case _ =>
+            b += nextPath
+            ()
+        }
+      }
+    }
+
+    visitObject(Vector.empty, root.root)
+    b.result()
+  }
+
+  private def lookupPath(root: ConfigObject, path: Vector[String]): Option[ConfigValue] = {
+    @tailrec
+    def go(obj: ConfigObject, idx: Int): Option[ConfigValue] = {
+      val v = obj.get(path(idx))
+      if (v == null)
+        None
+      else if (idx == path.length - 1)
+        Some(v)
+      else
+        v match {
+          case child: ConfigObject => go(child, idx + 1)
+          case _                   => None
+        }
+    }
+    if (path.isEmpty) None else go(root, 0)
+  }
+
+  private def collectLeafValues(root: ConfigObject, paths: Vector[Vector[String]]): Map[String, String] = {
+    val b = Map.newBuilder[String, String]
+
+    def visitValue(key: String, value: ConfigValue): Unit =
+      value match {
+        case obj: ConfigObject =>
+          for (e <- obj.entrySet.asScala)
+            visitValue(s"$key.${e.getKey}", e.getValue)
+        case _ =>
+          b += ((key, "" + value.unwrapped))
+          ()
+      }
+
+    for (path <- paths) {
+      lookupPath(root, path).foreach(visitValue(path.mkString("."), _))
+    }
+    b.result()
   }
 
   def url[F[_]](url: String)(implicit F: Applicative[F]): ConfigSource[F] =
@@ -72,31 +261,45 @@ object Hocon {
         cfg = cfg.resolve()
         Right(ConfigStore.ofMap[F](configToMap(cfg)))
       } catch {
-        case NonFatal(e) => Left(Option(e.getMessage).getOrElse(e.toString))
+        case NonFatal(e) => Left(errorMessage(e))
       }
     }
     ConfigSource(name, prepare)
   }
 
+  private def errorMessage(e: Throwable): String =
+    Option(e.getMessage).getOrElse(e.toString)
+
   private def configToMap(root: Config): Map[String, String] = {
-    type HoconMap = java.util.HashMap[String, AnyRef]
     val b = Map.newBuilder[String, String]
 
-    def visitMap(key: String, m: HoconMap): Unit =
-      for ((k, v) <- m.asScala)
-        visitValue(s"$key.$k", v)
-
-    @nowarn("msg=erasure")
-    def visitValue(key: String, value: AnyRef): Unit = {
-      value match {
-        case map: HoconMap => visitMap(key, map)
-        case _ => b += ((key, "" + value))
+    def visitObject(prefix: String, obj: ConfigObject): Unit = {
+      val entries =
+        try
+          obj.entrySet.asScala
+        catch {
+          case _: ConfigException.NotResolved => return
+        }
+      for (e <- entries) {
+        val key = if (prefix.isEmpty) e.getKey else s"$prefix.${e.getKey}"
+        visitValue(key, e.getValue)
       }
     }
 
-    for (e <- root.root.entrySet.asScala)
-      visitValue(e.getKey, e.getValue.unwrapped)
+    def visitValue(key: String, value: ConfigValue): Unit =
+      value match {
+        case obj: ConfigObject =>
+          visitObject(key, obj)
+        case _ =>
+          try {
+            b += ((key, "" + value.unwrapped))
+            ()
+          } catch {
+            case _: ConfigException.NotResolved => ()
+          }
+      }
 
+    visitObject("", root.root)
     b.result()
   }
 }
