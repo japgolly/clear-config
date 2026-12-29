@@ -177,6 +177,7 @@ object Report {
             .map { case (k, vs) =>
               k.value +: sources.map(s => vs.getOrElse(s, Lookup.NotFound) match {
                 case Lookup.Found(_, v)         => vd.fmt(c, s, k, v)
+                case Lookup.ExplicitNone(_)     => "null"
                 case Lookup.NotFound            => ""
                 case Lookup.Error(err, None)    => fmtError(err)
                 case Lookup.Error(err, Some(v)) => s"${vd.fmt(c, s, k, v)} ${fmtError(err)}"

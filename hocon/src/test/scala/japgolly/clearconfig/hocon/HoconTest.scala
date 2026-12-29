@@ -63,6 +63,131 @@ object HoconTest extends TestSuite {
       assertSourceError(Hocon.resource[Id]("broken.conf"), "Could not resolve substitution")
     }
 
+    "nullValues" - {
+      "singleSource" - {
+        val src = Hocon.wrap[Id](
+          ConfigSourceName("test.conf"),
+          ConfigFactory.parseString(
+            """
+              |present = "hello"
+              |absent = null
+              |nested {
+              |  a = 1
+              |  b = null
+              |}
+              |substNull = ${absent}
+            """.stripMargin
+          )
+        )
+        assertSourceContents(src)(
+          "present"  -> "hello",
+          "nested.a" -> "1",
+        )
+
+        val configDef = (
+          ConfigDef.need[String]("present"),
+          ConfigDef.get[String]("absent"),
+          ConfigDef.getOrUse[String]("nested.b", "fallback"),
+          ConfigDef.get[String]("substNull"),
+        ).tupled
+
+        val ((present, absent, nestedB, substNull), report) =
+          configDef.withReport.run(src).getOrDie()
+
+        assertEq(present, "hello")
+        assertEq(absent, None)
+        assertEq(nestedB, "fallback")
+        assertEq(substNull, None)
+
+        assertMultiline(
+          report.full,
+          """
+            |2 sources (highest to lowest priority):
+            |  - test.conf
+            |  - Default
+            |
+            |Used keys (4):
+            |+-----------+-----------+----------+
+            || Key       | test.conf | Default  |
+            |+-----------+-----------+----------+
+            || absent    | null      |          |
+            || nested.b  | null      | fallback |
+            || present   | hello     |          |
+            || substNull | null      |          |
+            |+-----------+-----------+----------+
+            |
+            |Unused keys (1):
+            |+----------+-----------+
+            || Key      | test.conf |
+            |+----------+-----------+
+            || nested.a | 1         |
+            |+----------+-----------+
+          """.stripMargin.trim
+        )
+      }
+
+      "nullOverridesLowerLayer" - {
+        val sources = layeredSources(
+          sysProps = Map.empty,
+          "application.conf" ->
+            """
+              |cleared = null
+              |clearedDefault = null
+              |kept = "from-app"
+              |refToCleared = ${cleared}
+            """.stripMargin,
+          "reference.conf" ->
+            """
+              |cleared = "from-ref"
+              |clearedDefault = "from-ref-2"
+              |onlyRef = "ref-val"
+            """.stripMargin,
+        )
+
+        val configDef = (
+          ConfigDef.get[String]("cleared"),
+          ConfigDef.getOrUse[String]("clearedDefault", "default-val"),
+          ConfigDef.need[String]("kept"),
+          ConfigDef.need[String]("onlyRef"),
+          ConfigDef.get[String]("refToCleared"),
+        ).tupled
+
+        val ((clearedOpt, clearedDefault, kept, onlyRef, refToCleared), report) =
+          configDef.withReport.run(sources).getOrDie()
+
+        assertEq(clearedOpt, None)
+        assertEq(clearedDefault, "default-val")
+        assertEq(kept, "from-app")
+        assertEq(onlyRef, "ref-val")
+        assertEq(refToCleared, None)
+
+        assertMultiline(
+          report.full,
+          """
+            |4 sources (highest to lowest priority):
+            |  - System
+            |  - application.conf
+            |  - reference.conf
+            |  - Default
+            |
+            |Used keys (5):
+            |+----------------+------------------+----------------+-------------+
+            || Key            | application.conf | reference.conf | Default     |
+            |+----------------+------------------+----------------+-------------+
+            || cleared        | null             | from-ref       |             |
+            || clearedDefault | null             | from-ref-2     | default-val |
+            || kept           | from-app         |                |             |
+            || onlyRef        |                  | ref-val        |             |
+            || refToCleared   | null             |                |             |
+            |+----------------+------------------+----------------+-------------+
+            |
+            |Unused keys (0):
+            |No data to report.
+          """.stripMargin.trim
+        )
+      }
+    }
+
     "invalidUrl" - {
       "url" - {
         val src = Hocon.url[Id]("not a valid url")

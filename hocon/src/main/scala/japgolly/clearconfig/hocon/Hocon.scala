@@ -1,7 +1,7 @@
 package japgolly.clearconfig.hocon
 
 import cats.Applicative
-import com.typesafe.config.{Config, ConfigException, ConfigFactory, ConfigObject, ConfigResolveOptions, ConfigValue}
+import com.typesafe.config.{Config, ConfigException, ConfigFactory, ConfigObject, ConfigResolveOptions, ConfigValue, ConfigValueType}
 import japgolly.clearconfig._
 import java.io.File
 import java.net.URL
@@ -107,7 +107,7 @@ object Hocon {
     val mergedClean: Config =
       stripUnresolved(mergedResolved.root).toConfig
 
-    val mergedMap: Map[String, String] =
+    val mergedMap: Map[String, Option[String]] =
       configToMap(mergedClean)
 
     var higherKeys: Set[String] =
@@ -124,7 +124,7 @@ object Hocon {
               val layerKeys          = layerWithMergedMap.keySet
 
               val shadowedKeys = layerKeys & higherKeys
-              val selfMap: Map[String, String] =
+              val selfMap: Map[String, Option[String]] =
                 if (shadowedKeys.isEmpty)
                   Map.empty
                 else {
@@ -133,7 +133,7 @@ object Hocon {
                   configToMap(lowerMerged.resolve(AllowUnresolved))
                 }
 
-              val layerMap: Map[String, String] =
+              val layerMap: Map[String, Option[String]] =
                 layerKeys.iterator.flatMap { k =>
                   val v =
                     if (higherKeys.contains(k))
@@ -144,7 +144,7 @@ object Hocon {
                 }.toMap
 
               higherKeys ++= layerKeys
-              Right(ConfigStore.ofMap[F](layerMap))
+              Right(ConfigStore.ofOptionMap[F](layerMap))
             } catch {
               case NonFatal(e) => Left(errorMessage(e))
             }
@@ -227,16 +227,19 @@ object Hocon {
     if (path.isEmpty) None else go(root, 0)
   }
 
-  private def collectLeafValues(root: ConfigObject, paths: Vector[Vector[String]]): Map[String, String] = {
-    val b = Map.newBuilder[String, String]
+  private def collectLeafValues(root: ConfigObject, paths: Vector[Vector[String]]): Map[String, Option[String]] = {
+    val b = Map.newBuilder[String, Option[String]]
 
     def visitValue(key: String, value: ConfigValue): Unit =
       value match {
         case obj: ConfigObject =>
           for (e <- obj.entrySet.asScala)
             visitValue(s"$key.${e.getKey}", e.getValue)
+        case _ if value.valueType == ConfigValueType.NULL =>
+          b += ((key, None))
+          ()
         case _ =>
-          b += ((key, "" + value.unwrapped))
+          b += ((key, Option(value.unwrapped).map("" + _)))
           ()
       }
 
@@ -276,7 +279,7 @@ object Hocon {
       try {
         var cfg = config
         cfg = cfg.resolve()
-        Right(ConfigStore.ofMap[F](configToMap(cfg)))
+        Right(ConfigStore.ofOptionMap[F](configToMap(cfg)))
       } catch {
         case NonFatal(e) => Left(errorMessage(e))
       }
@@ -287,8 +290,8 @@ object Hocon {
   private def errorMessage(e: Throwable): String =
     Option(e.getMessage).getOrElse(e.toString)
 
-  private def configToMap(root: Config): Map[String, String] = {
-    val b = Map.newBuilder[String, String]
+  private def configToMap(root: Config): Map[String, Option[String]] = {
+    val b = Map.newBuilder[String, Option[String]]
 
     def visitObject(prefix: String, obj: ConfigObject): Unit = {
       val entries =
@@ -307,9 +310,12 @@ object Hocon {
       value match {
         case obj: ConfigObject =>
           visitObject(key, obj)
+        case _ if value.valueType == ConfigValueType.NULL =>
+          b += ((key, None))
+          ()
         case _ =>
           try {
-            b += ((key, "" + value.unwrapped))
+            b += ((key, Option(value.unwrapped).map("" + _)))
             ()
           } catch {
             case _: ConfigException.NotResolved => ()

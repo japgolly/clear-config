@@ -43,6 +43,8 @@ private[internals] object ReportCreation {
             sv.value match {
               case Lookup.Found(k2, _) if k2 != k =>
                 Vector((k2, sv.source, sv.value), (k, sv.source, Lookup.NotFound))
+              case Lookup.ExplicitNone(k2) if k2 != k =>
+                Vector((k2, sv.source, sv.value), (k, sv.source, Lookup.NotFound))
               case _ =>
                 Vector((k, sv.source, sv.value))
             }
@@ -66,10 +68,13 @@ private[internals] object ReportCreation {
 
     val fProbablyUnused: F[M] =
       r.highToLowPri.traverse { case (src, store) =>
-        store.all.map(
+        store.allValues.map(
           _.iterator
           .filter(kv => !usedKeys.contains(kv._1))
-          .map(kv => kv._1 -> Map(src -> Lookup.Found(kv._1, kv._2)))
+          .map {
+            case (k, Some(v)) => k -> Map(src -> Lookup.Found(k, v))
+            case (k, None)    => k -> Map(src -> Lookup.ExplicitNone(k))
+          }
           .toMap
         )
       }.map(_.foldLeft(emptyM)(_ |+| _))
