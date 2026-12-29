@@ -36,6 +36,7 @@ object HoconTest extends TestSuite {
 
     "application" - {
       assertSourceContents(Hocon.resource[Id]("application.conf"))(
+        "foo.bar" -> "9000",
         "uses_env_var" -> "bar",
       )
     }
@@ -46,9 +47,19 @@ object HoconTest extends TestSuite {
 
     "load" - {
       val sources = Hocon.load[Id]()
-      val names = sources.map(_.name.value)
+      val names = sources.highToLowPri.map(_.name.value)
       assertSeq(names)(ConfigSourceName.system.value, "application.conf", "application.properties", "reference.conf")
     }
 
+    "demo" - {
+      import japgolly.clearconfig._
+      import cats.Id
+      import cats.implicits._
+
+      val configDef = ConfigDef.need[Int]("foo.bar") <* Hocon.loadConfigDef
+      val sources = Hocon.load[Id]()
+      val fooBar = configDef.run(sources).getOrDie()
+      fooBar
+    }
   }
 }

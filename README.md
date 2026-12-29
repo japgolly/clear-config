@@ -336,6 +336,32 @@ myapp.redis.pool.time_between_eviction_runs_millis
 myapp.log_level
 ```
 
+# HOCON Support
+
+1. Switch over to using `ConfigDef` instead of using Typesafe's `Config#getXxx` methods.
+1. Instead of using `ConfigFactory.load()`, use `HOCON.load[F]()` as your config sources.
+1. (Optional) Mixin `HOCON.loadConfigDef` into your `ConfigDef`
+
+Before:
+
+```scala
+import com.typesafe.config.ConfigFactory
+
+Config conf = ConfigFactory.load();
+int fooBar = conf.getInt("foo.bar");
+```
+
+After:
+
+```scala
+import japgolly.clearconfig._
+import cats.Id
+import cats.implicits._
+
+val configDef = ConfigDef.need[Int]("foo.bar") <* Hocon.loadConfigDef
+val fooBar = configDef.run(Hocon.load[Id]()).getOrDie()
+```
+
 # Other Languages
 
 There is a Java version of this library here:
