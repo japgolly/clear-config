@@ -77,6 +77,14 @@ object ConfigValueParserTest extends TestSuite {
         testBad[Boolean]("")
       }
 
+      "list" - {
+        testOk("", List.empty[Int])
+        testOk("[]", List.empty[Int])
+        testOk("[1]", List(1))
+        testOk("[1,2]", List(1, 2))
+        testOk("[ 1 , 2 ]", List(1, 2))
+      }
+
       "oneOf" - {
         sealed trait X
         case object A extends X

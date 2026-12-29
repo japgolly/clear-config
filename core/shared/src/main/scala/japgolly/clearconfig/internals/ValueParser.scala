@@ -184,6 +184,26 @@ object ValueParser {
 
     implicit def configValueParserUUID: ValueParser[UUID] =
       id.mapCatch(UUID.fromString)
+
+    implicit def configValueParserList[A](implicit A: ValueParser[A]): ValueParser[List[A]] =
+      apply { input =>
+        var str = input.trim
+        if (str.startsWith("[") && str.endsWith("]"))
+          str = str.substring(1, str.length - 1)
+        str
+          .split(',')
+          .iterator
+          .map(_.trim)
+          .filter(_.nonEmpty)
+          .map(A.parse)
+          .foldLeft[Either[String, List[A]]](Right(Nil))((q, result) =>
+            for {
+              list <- q
+              a <- result
+            } yield a :: list
+          )
+          .map(_.reverse)
+      }
   }
 
 }

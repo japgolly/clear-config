@@ -1,6 +1,7 @@
 ### 3.4.0
 
 * Added HOCON support (see README for usage)
+* Add an implicit `ConfigValueParser[List[A]]` to parse lists
 
 ### 3.3.0
 
