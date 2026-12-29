@@ -65,7 +65,7 @@ object ClearConfig {
     Project("root", file("."))
       .settings(name := "ClearConfig")
       .configure(commonSettings.jvm, preventPublication)
-      .aggregate(coreJVM, coreJS)
+      .aggregate(coreJVM, coreJS, hocon)
 
   lazy val coreJVM = core.jvm
   lazy val coreJS  = core.js
@@ -82,6 +82,20 @@ object ClearConfig {
     .jsSettings(
       libraryDependencies ++= Seq(
         Dep.scalaJsJavaTime.value % Test,
+      ),
+    )
+
+  val hocon = project
+    .configure(commonSettings.jvm, publicationSettings.jvm, utestSettings.jvm)
+    .dependsOn(coreJVM)
+    .settings(
+      libraryDependencies ++= Seq(
+        Dep.hocon.value,
+        Dep.microlibsTestUtil.value % Test
+      ),
+      Test / fork := true,
+      Test / envVars := Map(
+        "FOO" -> "bar",
       ),
     )
 }

@@ -8,6 +8,7 @@ object Dependencies {
 
     // Externally observable
     val cats                  = "2.13.0"
+    val hocon                 = "1.4.4"
     val microlibs             = "4.3.0"
     val scala2                = "2.13.18"
     val scala3                = "3.3.9"
@@ -21,6 +22,7 @@ object Dependencies {
 
   object Dep {
     val cats                 = Def.setting("org.typelevel"                 %%% "cats-core"         % Ver.cats)
+    val hocon                = Def.setting("com.typesafe"                    % "config"            % Ver.hocon)
     val microlibsStdlibExt   = Def.setting("com.github.japgolly.microlibs" %%% "stdlib-ext"        % Ver.microlibs)
     val microlibsTestUtil    = Def.setting("com.github.japgolly.microlibs" %%% "test-util"         % Ver.microlibs)
     val microlibsUtils       = Def.setting("com.github.japgolly.microlibs" %%% "utils"             % Ver.microlibs)

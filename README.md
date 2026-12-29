@@ -5,6 +5,9 @@ A type-safe, FP, Scala config library.
 
 ```scala
 libraryDependencies += "com.github.japgolly.clearconfig" %%% "core" % "<ver>"
+
+// For HOCON support
+libraryDependencies += "com.github.japgolly.clearconfig" %% "hocon" % "<ver>"
 ```
 
 

@@ -1,3 +1,7 @@
+### 3.4.0
+
+* Added HOCON support
+
 ### 3.3.0
 
 * When calling `report.map{Used,Unused}`:
