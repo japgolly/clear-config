@@ -19,9 +19,7 @@ object Hocon {
       "config.url",
     )
 
-  /** This is similar behaviour to [[ConfigFactory.load()]], except that it doesn't read `application.json` or
-    * `application.properties`.
-    */
+  /** This is similar behaviour to [[ConfigFactory.load()]]. */
   def load[F[_]]()(implicit F: Applicative[F]): ConfigSources[F] = {
     val main: Seq[ConfigSource[F]] =
       sys.props.get("config.resource").map(r => Seq(resource[F](r)))

@@ -339,8 +339,8 @@ myapp.log_level
 # HOCON Support
 
 1. Switch over to using `ConfigDef` instead of using Typesafe's `Config#getXxx` methods.
-1. Instead of using `ConfigFactory.load()`, use `HOCON.load[F]()` as your config sources.
-1. (Optional) Mixin `HOCON.loadConfigDef` into your `ConfigDef`
+1. Instead of using `ConfigFactory.load()`, use `Hocon.load[F]()` as your config sources.
+1. (Optional) Mixin `Hocon.loadConfigDef` into your `ConfigDef`
 
 Before:
 
@@ -360,6 +360,12 @@ import cats.implicits._
 
 val configDef = ConfigDef.need[Int]("foo.bar") <* Hocon.loadConfigDef
 val fooBar = configDef.run(Hocon.load[Id]()).getOrDie()
+```
+
+If you use `Config#getBytes`, request a `ByteSize` instance:
+
+```scala
+val configDef = ConfigDef.getOrParse[ByteSize]("file_size_limit", "100 MB")
 ```
 
 # Other Languages
