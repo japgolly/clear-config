@@ -336,14 +336,17 @@ myapp.redis.pool.time_between_eviction_runs_millis
 myapp.log_level
 ```
 
-# Java version
+# Other Languages
 
 There is a Java version of this library here:
 https://github.com/japgolly/clear-config-java
 
+And a Rust version of this library here:
+https://github.com/japgolly/clear-config-rs
+
 
 ##### Support:
 If you like what I do
-—my OSS libraries, my contributions to other OSS libs, [my programming blog](https://japgolly.blogspot.com)—
+— my OSS libraries, my contributions to other OSS libs, [my programming blog](https://japgolly.github.io/blog/) —
 and you'd like to support me, more content, more lib maintenance, [please become a patron](https://www.patreon.com/japgolly)!
 I do all my OSS work unpaid so showing your support will make a big difference.
