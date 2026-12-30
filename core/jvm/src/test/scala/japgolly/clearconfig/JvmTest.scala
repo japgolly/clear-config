@@ -101,5 +101,39 @@ object JvmTest extends TestSuite {
       assertMultiline(actual.trim, expect.trim)
     }
 
+    "logbackXmlCommentsAndLocalProps" - {
+      val xml =
+        """|<configuration>
+           |  <!--
+           |    <logger name="old" level="${COMMENTED_OUT_VAR}" />
+           |  -->
+           |  <property name="LOG_DIR" value="${BASE_DIR:-/var/log}/app" />
+           |  <variable name="FILE_EXT" value="log" />
+           |  <file>${LOG_DIR}/app.${FILE_EXT}</file>
+           |  <logger name="multi" level="${MULTI_VAR:-a
+           |b}" />
+           |</configuration>
+           |""".stripMargin
+      val report = ConfigDef.logbackXmlContent(xml).withReport.run(ConfigSource.empty[Id]("Env")).getOrDie()._2
+      assertMultiline(
+        report.full,
+        """|2 sources (highest to lowest priority):
+           |  - Env
+           |  - Default
+           |
+           |Used keys (2):
+           |+-----------+----------+
+           || Key       | Default  |
+           |+-----------+----------+
+           || BASE_DIR  | /var/log |
+           || MULTI_VAR | a\nb     |
+           |+-----------+----------+
+           |
+           |Unused keys (0):
+           |No data to report.
+           |""".stripMargin.trim
+      )
+    }
+
   }
 }

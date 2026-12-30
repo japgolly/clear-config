@@ -52,8 +52,10 @@ trait LogbackFunctions {
     * you are advised to write your own ConfigDef composition rather than relying on this method.
     */
   def logbackXmlContent(content: String): ConfigDef[Unit] = {
-    var result = ConfigDef.unit
-    val GetOrElse = "(.*?):-(.*)".r
+    val uncommented = Logback.stripXmlComments(content)
+    val localProps  = Logback.extractLocalPropertyNames(uncommented)
+    var result      = ConfigDef.unit
+    val GetOrElse   = "(?s)(.*?):-(.*)".r
 
     def parseExpr(expr: String): Option[String] = {
       val body = expr.drop(2).dropRight(1) // Remove "${" and "}"
@@ -65,9 +67,11 @@ trait LogbackFunctions {
             None
           } else {
             val default = parseDefault(rhs)
-            default match {
-              case Some(d) => result = ConfigDef.getOrUse(lhs, d) *> result
-              case None    => result = ConfigDef.get[String](lhs) *> result
+            if (!localProps.contains(lhs)) {
+              default match {
+                case Some(d) => result = ConfigDef.getOrUse(lhs, d) *> result
+                case None    => result = ConfigDef.get[String](lhs) *> result
+              }
             }
             default
           }
@@ -75,7 +79,7 @@ trait LogbackFunctions {
         case _ =>
           if (Logback.extractSubstitutions(body).nonEmpty)
             Logback.warn("Ignoring unsupported expression: " + body)
-          else
+          else if (!localProps.contains(body))
             result = ConfigDef.need[String](body) *> result
           None
       }
@@ -87,7 +91,7 @@ trait LogbackFunctions {
       else
         parseExpr(expr)
 
-    for (expr <- Logback.extractSubstitutions(content))
+    for (expr <- Logback.extractSubstitutions(uncommented))
       parseExpr(expr)
 
     result
@@ -95,6 +99,18 @@ trait LogbackFunctions {
 }
 
 object Logback {
+
+  private val XmlComments =
+    "(?s)<!--.*?-->".r
+
+  private val LocalPropertyNames =
+    """<(?:property|variable)\b[^>]*\bname\s*=\s*["']([^"']+)["']""".r
+
+  def stripXmlComments(xml: String): String =
+    XmlComments.replaceAllIn(xml, "")
+
+  def extractLocalPropertyNames(xml: String): Set[String] =
+    LocalPropertyNames.findAllMatchIn(xml).map(_.group(1)).toSet
 
   def extractSubstitutions(input: String): List[String] = {
     val results = ListBuffer.empty[String]

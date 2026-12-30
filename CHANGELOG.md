@@ -8,6 +8,7 @@
 * Added an implicit `ConfigValueParser[Set[A]]`
 * Added an implicit `ConfigValueParser[Vector[A]]`
 * Added `ByteSize` to parse sizes in bytes (eg. "128 MB")
+* Ignore XML comments and local properties in Logback XML config scanning
 
 ### Details
 
