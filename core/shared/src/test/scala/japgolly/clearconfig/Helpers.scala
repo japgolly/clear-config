@@ -19,7 +19,6 @@ object Helpers extends internals.Exports {
   override val ConfigSourceName = internals.SourceName
 
   implicit def equalResultX[A]: Eq[ConfigResult[A]] = Eq.fromUniversalEquals
-  implicit def equalURL       : Eq[java.net.URL]    = Eq.fromUniversalEquals
 
   val src0 = ConfigSource.manual[Id]("S0")()
   val src1 = ConfigSource.manual[Id]("S1")("in" -> "100", "i" -> "3", "s" -> "hey", "dur3m" -> "3 min")

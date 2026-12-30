@@ -19,6 +19,7 @@
 * Fix GitHub repository name in build.sbt homepage and Scala.js source maps
 * Fix resource leak in `LogbackFunctions.readResource`
 * Handle JS null and undefined properly in `StoreJs.ofJsObject`
+* Move JVM-only ValueParsers (`URL`, `File`, `InetAddress`) out of `shared` into `core/jvm`
 * Safely read Java `Properties` in `Store.ofJavaProps`
 
 # 3.3.0

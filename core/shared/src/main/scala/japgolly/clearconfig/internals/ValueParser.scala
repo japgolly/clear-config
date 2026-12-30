@@ -2,8 +2,7 @@ package japgolly.clearconfig.internals
 
 import cats.{Alternative, Monad}
 import japgolly.microlibs.stdlib_ext._
-import java.io.File
-import java.net.{InetAddress, URI, URL}
+import java.net.URI
 import java.time._
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -80,7 +79,7 @@ object ValueParser {
   private val RegexTrue = Pattern.compile("^(?:t(?:rue)?|y(?:es)?|1|on|enabled?)$", Pattern.CASE_INSENSITIVE)
   private val RegexFalse = Pattern.compile("^(?:f(?:alse)?|n(?:o)?|0|off|disabled?)$", Pattern.CASE_INSENSITIVE)
 
-  trait Implicits {
+  trait Implicits extends ValueParserPlatformImplicits {
 
     implicit def configValueParserString: ValueParser[String] =
       id
@@ -167,20 +166,11 @@ object ValueParser {
     implicit def configValueParserURI: ValueParser[URI] =
       id.mapCatch(new URI(_))
 
-    implicit def configValueParserURL: ValueParser[URL] =
-      id.mapCatch(new URL(_))
-
-    implicit def configValueParserFile: ValueParser[File] =
-      id.mapCatch(new File(_))
-
     implicit def configValueParserRegex: ValueParser[Regex] =
       id.mapCatch(_.r)
 
     implicit def configValueParserPattern: ValueParser[Pattern] =
       configValueParserRegex.map(_.pattern)
-
-    implicit def configValueParserInetAddress: ValueParser[InetAddress] =
-      id.mapCatch(InetAddress.getByName)
 
     implicit def configValueParserUUID: ValueParser[UUID] =
       id.mapCatch(UUID.fromString)

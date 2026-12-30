@@ -3,6 +3,7 @@ package japgolly.clearconfig
 import cats.{Eq, Id}
 import japgolly.microlibs.testutil.TestUtil._
 import java.io.File
+import java.net.{InetAddress, URL}
 import java.nio.file.Files
 import java.util.{Properties, UUID}
 import utest._
@@ -99,6 +100,21 @@ object JvmTest extends TestSuite {
                       |No data to report.
                       |""".stripMargin
       assertMultiline(actual.trim, expect.trim)
+    }
+
+    "jvmValueParsers" - {
+      "url" - {
+        assertEq(ConfigValueParser[URL].parse("http://example.com"), Right(new URL("http://example.com")))(Eq.fromUniversalEquals, implicitly)
+        assert(ConfigValueParser[URL].parse("not a url").isLeft)
+      }
+
+      "file" - {
+        assertEq(ConfigValueParser[File].parse("/tmp/foo.txt"), Right(new File("/tmp/foo.txt")))(Eq.fromUniversalEquals, implicitly)
+      }
+
+      "inetAddress" - {
+        assertEq(ConfigValueParser[InetAddress].parse("127.0.0.1"), Right(InetAddress.getByName("127.0.0.1")))(Eq.fromUniversalEquals, implicitly)
+      }
     }
 
     "logbackXmlCommentsAndLocalProps" - {
