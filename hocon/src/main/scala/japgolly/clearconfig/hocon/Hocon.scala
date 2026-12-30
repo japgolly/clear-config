@@ -15,6 +15,9 @@ object Hocon {
   private val AllowUnresolved =
     ConfigResolveOptions.defaults().setAllowUnresolved(true)
 
+  private val ProbeKey =
+    "__clearconfig_hocon_probe__"
+
   /** [[ConfigDef]] for system properties read in [[load()]]. */
   def loadConfigDef: ConfigDef[Unit] =
     ConfigDef.external(
@@ -127,7 +130,7 @@ object Hocon {
             try {
               val layerPaths         = collectPaths(layerCfg)
               val layerWithMerged    = layerCfg.withFallback(mergedClean).resolve()
-              val layerWithMergedMap = collectLeafValues(layerWithMerged.root, layerPaths)
+              val layerWithMergedMap = collectLeafValues(layerCfg.root, layerWithMerged, layerPaths)
               val layerKeys          = layerWithMergedMap.keySet
 
               val shadowedKeys = layerKeys & higherKeys
@@ -244,7 +247,37 @@ object Hocon {
     if (path.isEmpty) None else go(root, 0)
   }
 
-  private def collectLeafValues(root: ConfigObject, paths: Vector[Vector[String]]): Map[String, Option[String]] = {
+  private def isResolved(value: ConfigValue): Boolean =
+    try {
+      value match {
+        case obj: ConfigObject => obj.entrySet; ()
+        case _                 => value.unwrapped; ()
+      }
+      true
+    } catch {
+      case _: ConfigException.NotResolved => false
+    }
+
+  private def resolveOwnPath(
+    layerRoot: ConfigObject,
+    layerWithMerged: Config,
+    path: Vector[String],
+  ): Option[ConfigValue] =
+    lookupPath(layerRoot, path).flatMap { rawVal =>
+      if (isResolved(rawVal))
+        Some(rawVal)
+      else {
+        val fallback = layerWithMerged.root.withoutKey(ProbeKey).toConfig
+        val probed   = ConfigFactory.empty().root.withValue(ProbeKey, rawVal).toConfig.withFallback(fallback).resolve()
+        Option(probed.root.get(ProbeKey))
+      }
+    }
+
+  private def collectLeafValues(
+    layerRoot: ConfigObject,
+    layerWithMerged: Config,
+    paths: Vector[Vector[String]],
+  ): Map[String, Option[String]] = {
     val b = Map.newBuilder[String, Option[String]]
 
     def visitValue(key: String, value: ConfigValue): Unit =
@@ -261,7 +294,7 @@ object Hocon {
       }
 
     for (path <- paths) {
-      lookupPath(root, path).foreach(visitValue(path.mkString("."), _))
+      resolveOwnPath(layerRoot, layerWithMerged, path).foreach(visitValue(path.mkString("."), _))
     }
     b.result()
   }

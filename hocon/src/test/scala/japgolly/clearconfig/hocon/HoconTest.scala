@@ -556,6 +556,78 @@ object HoconTest extends TestSuite {
         )
       }
 
+      "optionalSubstitutions" - {
+        val sources = layeredSources(
+          sysProps = Map.empty,
+          "application.conf" ->
+            """
+              |foo = ${?CLEARCONFIG_UNSET_ENV_VAR}
+              |bar = ${?foo}
+              |baz = ${?FOO}
+              |qux = "app-fallback"
+              |qux = ${?CLEARCONFIG_UNSET_ENV_VAR}
+              |nested {
+              |  x = ${?CLEARCONFIG_UNSET_ENV_VAR}
+              |  y = 2
+              |}
+            """.stripMargin,
+          "reference.conf" ->
+            """
+              |foo = "from-ref"
+              |baz = "baz-ref"
+              |qux = "qux-ref"
+              |nested {
+              |  x = 1
+              |  y = 0
+              |}
+            """.stripMargin,
+        )
+
+        val configDef = (
+          ConfigDef.need[String]("foo"),
+          ConfigDef.need[String]("bar"),
+          ConfigDef.need[String]("baz"),
+          ConfigDef.need[String]("qux"),
+          ConfigDef.need[Int]("nested.x"),
+          ConfigDef.need[Int]("nested.y"),
+        ).tupled
+
+        val ((foo, bar, baz, qux, nestedX, nestedY), report) =
+          configDef.withReport.run(sources).getOrDie()
+
+        assertEq(foo, "from-ref")
+        assertEq(bar, "from-ref")
+        assertEq(baz, "bar")
+        assertEq(qux, "app-fallback")
+        assertEq(nestedX, 1)
+        assertEq(nestedY, 2)
+
+        assertMultiline(
+          report.full,
+          """
+            |3 sources (highest to lowest priority):
+            |  - System
+            |  - application.conf
+            |  - reference.conf
+            |
+            |Used keys (6):
+            |+----------+------------------+----------------+
+            || Key      | application.conf | reference.conf |
+            |+----------+------------------+----------------+
+            || bar      | from-ref         |                |
+            || baz      | bar              | baz-ref        |
+            || foo      |                  | from-ref       |
+            || nested.x |                  | 1              |
+            || nested.y | 2                | 0              |
+            || qux      | app-fallback     | qux-ref        |
+            |+----------+------------------+----------------+
+            |
+            |Unused keys (0):
+            |No data to report.
+          """.stripMargin.trim
+        )
+      }
+
       "unresolvedOnlyFailsBrokenLayer" - {
         val sources = layeredSources(
           sysProps = Map.empty,
