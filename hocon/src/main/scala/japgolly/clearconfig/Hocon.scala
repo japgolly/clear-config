@@ -93,6 +93,7 @@ object Hocon {
     val copy = new Properties
     src.synchronized {
       for (e <- src.entrySet.asScala) {
+        // This is what Typesafe config does
         if (!e.getKey.toString.startsWith("java.version.")) {
           copy.put(e.getKey, e.getValue)
           ()
