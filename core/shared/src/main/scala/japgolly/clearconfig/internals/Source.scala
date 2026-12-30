@@ -121,6 +121,6 @@ trait SourceObject {
   final def system[F[_]](implicit F: Applicative[F]): Source[F] =
     Source[F](SourceName.system, F.point {
       def cfg() = ConfigStore.ofJavaProps[F](System.getProperties())
-      Util.eitherTry(cfg()).leftMap(_.getMessage)
+      Util.eitherTry(cfg()).leftMap(Util.errorMessage)
     })
 }

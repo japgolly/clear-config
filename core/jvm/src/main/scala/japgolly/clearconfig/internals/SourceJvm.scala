@@ -24,7 +24,7 @@ trait SourceObjectJvm extends SourceObject {
         else
           Left("File not found.")
       }
-      Util.eitherTry(load()).leftMap(_.getMessage).flatMap(identity)
+      Util.eitherTry(load()).leftMap(Util.errorMessage).flatMap(identity)
     })
   }
 
@@ -44,7 +44,7 @@ trait SourceObjectJvm extends SourceObject {
           Right(StoreJvm.empty[F])
         else
           Left("File not found.")
-      Util.eitherTry(load()).leftMap(_.getMessage).flatMap(identity)
+      Util.eitherTry(load()).leftMap(Util.errorMessage).flatMap(identity)
     })
   }
 }

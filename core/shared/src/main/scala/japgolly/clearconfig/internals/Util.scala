@@ -19,4 +19,7 @@ private[internals] object Util {
     catch {
       case NonFatal(t) => Left(t)
     }
+
+  def errorMessage(t: Throwable): String =
+    Option(t.getMessage).getOrElse(t.toString)
 }
