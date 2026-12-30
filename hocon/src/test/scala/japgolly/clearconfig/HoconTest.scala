@@ -514,30 +514,30 @@ object HoconTest extends TestSuite {
             |  - application.conf
             |  - reference.conf
             |
-            |Used keys (8):
-            |+----------------------+-----------------------+--------------------------------------+
-            || Key                  | application.conf      | reference.conf                       |
-            |+----------------------+-----------------------+--------------------------------------+
-            || dc.east.cluster-size | 6                     |                                      |
-            || dc.east.name         | east                  |                                      |
-            || from.ref             | base-extended         |                                      |
-            || items                | [a, b, c, d]          | [a, b]                               |
-            || log.dir              | /srv/app/logs/staging |                                      |
-            || my.host              | prod.example.com      | localhost                            |
-            || my.url               |                       | http://prod.example.com:8080/staging |
-            || self.concat          | hello world           |                                      |
-            |+----------------------+-----------------------+--------------------------------------+
+            |Used keys (12):
+            |+-------------------------+----------+-----------------------+--------------------------------------+
+            || Key                     | System   | application.conf      | reference.conf                       |
+            |+-------------------------+----------+-----------------------+--------------------------------------+
+            || base.dir                | /srv/app |                       | /var/app                             |
+            || dc.east.cluster-size    |          | 6                     |                                      |
+            || dc.east.name            |          | east                  |                                      |
+            || dc.generic.cluster-size |          |                       | 6                                    |
+            || env.name                | staging  |                       | dev                                  |
+            || from.ref                |          | base-extended         |                                      |
+            || items                   |          | [a, b, c, d]          | [a, b]                               |
+            || log.dir                 |          | /srv/app/logs/staging |                                      |
+            || my.host                 |          | prod.example.com      | localhost                            |
+            || my.url                  |          |                       | http://prod.example.com:8080/staging |
+            || ref.only                |          |                       | base                                 |
+            || self.concat             |          | hello world           |                                      |
+            |+-------------------------+----------+-----------------------+--------------------------------------+
             |
-            |Unused keys (5):
-            |+-------------------------+----------+----------------+
-            || Key                     | System   | reference.conf |
-            |+-------------------------+----------+----------------+
-            || base.dir                | /srv/app | /var/app       |
-            || dc.generic.cluster-size |          | 6              |
-            || env.name                | staging  | dev            |
-            || ref.only                |          | base           |
-            || unused.key              |          | ignored        |
-            |+-------------------------+----------+----------------+
+            |Unused keys (1):
+            |+------------+----------------+
+            || Key        | reference.conf |
+            |+------------+----------------+
+            || unused.key | ignored        |
+            |+------------+----------------+
           """.stripMargin.trim
         )
       }
@@ -749,6 +749,159 @@ object HoconTest extends TestSuite {
           case other =>
             fail(s"Expected PreparationFailure, got: $other")
         }
+      }
+    }
+
+    "intermediateValues" - {
+      "objectSubstitutionPrecisionAndUnused" - {
+        val sources = layeredSources(
+          sysProps = Map.empty,
+          "application.conf" ->
+            """
+              |overridden = "hardcoded"
+              |unused.x = ${unused.y}
+            """.stripMargin,
+          "reference.conf" ->
+            """
+              |dc.generic {
+              |  cluster-size = 6
+              |  rack-count = 2
+              |  region = "default"
+              |}
+              |dc.east = ${dc.generic} {
+              |  name = "east"
+              |  rack-count = 4
+              |}
+              |chain.a = "root"
+              |chain.b = ${chain.a}"-mid"
+              |chain.c = ${chain.b}"-leaf"
+              |shadowed.dep = "only-in-ref"
+              |overridden = ${shadowed.dep}
+              |unused.y = "unused-intermediate"
+            """.stripMargin,
+        )
+
+        val configDef = (
+          ConfigDef.need[Int]("dc.east.cluster-size"),
+          ConfigDef.need[String]("dc.east.name"),
+          ConfigDef.need[Int]("dc.east.rack-count"),
+          ConfigDef.need[String]("chain.c"),
+          ConfigDef.need[String]("overridden"),
+        ).tupled
+
+        val ((clusterSize, dcName, rackCount, chainC, overridden), report) =
+          configDef.withReport.run(sources).getOrDie()
+
+        assertEq(clusterSize, 6)
+        assertEq(dcName, "east")
+        assertEq(rackCount, 4)
+        assertEq(chainC, "root-mid-leaf")
+        assertEq(overridden, "hardcoded")
+
+        assertMultiline(
+          report.full,
+          """
+            |3 sources (highest to lowest priority):
+            |  - System
+            |  - application.conf
+            |  - reference.conf
+            |
+            |Used keys (8):
+            |+-------------------------+------------------+----------------+
+            || Key                     | application.conf | reference.conf |
+            |+-------------------------+------------------+----------------+
+            || chain.a                 |                  | root           |
+            || chain.b                 |                  | root-mid       |
+            || chain.c                 |                  | root-mid-leaf  |
+            || dc.east.cluster-size    |                  | 6              |
+            || dc.east.name            |                  | east           |
+            || dc.east.rack-count      |                  | 4              |
+            || dc.generic.cluster-size |                  | 6              |
+            || overridden              | hardcoded        | only-in-ref    |
+            |+-------------------------+------------------+----------------+
+            |
+            |Unused keys (6):
+            |+-----------------------+---------------------+---------------------+
+            || Key                   | application.conf    | reference.conf      |
+            |+-----------------------+---------------------+---------------------+
+            || dc.east.region        |                     | default             |
+            || dc.generic.rack-count |                     | 2                   |
+            || dc.generic.region     |                     | default             |
+            || shadowed.dep          |                     | only-in-ref         |
+            || unused.x              | unused-intermediate |                     |
+            || unused.y              |                     | unused-intermediate |
+            |+-----------------------+---------------------+---------------------+
+          """.stripMargin.trim
+        )
+      }
+
+      "standaloneResource" - {
+        val src = Hocon.resource[Id]("reference.conf", optional = false)
+        val (clusterSize, report) =
+          ConfigDef.need[Int]("data-center-east.cluster-size").withReport.run(src).getOrDie()
+
+        assertEq(clusterSize, 6)
+        assertMultiline(
+          report.full,
+          """
+            |1 source:
+            |  - reference.conf
+            |
+            |Used keys (2):
+            |+----------------------------------+----------------+
+            || Key                              | reference.conf |
+            |+----------------------------------+----------------+
+            || data-center-east.cluster-size    | 6              |
+            || data-center-generic.cluster-size | 6              |
+            |+----------------------------------+----------------+
+            |
+            |Unused keys (6):
+            |+---------------------------+-----------------------+
+            || Key                       | reference.conf        |
+            |+---------------------------+-----------------------+
+            || data-center-east.name     | east                  |
+            || list                      | [1, abc]              |
+            || my.host                   | localhost             |
+            || my.url                    | http://localhost:8080 |
+            || test-example-1.foo        | This is a string      |
+            || test-example-1.nested.bar | 123                   |
+            |+---------------------------+-----------------------+
+          """.stripMargin.trim
+        )
+      }
+
+      "envVarSourcePromotion" - {
+        val app = Hocon.resource[Id]("application.conf", optional = false)
+        val env = ConfigSource.manual[Id]("Env")("FOO" -> "bar", "UNUSED_ENV" -> "nope")
+        val (v, report) =
+          ConfigDef.need[String]("uses_env_var").withReport.run(app > env).getOrDie()
+
+        assertEq(v, "bar")
+        assertMultiline(
+          report.full,
+          """
+            |2 sources (highest to lowest priority):
+            |  - application.conf
+            |  - Env
+            |
+            |Used keys (2):
+            |+--------------+------------------+-----+
+            || Key          | application.conf | Env |
+            |+--------------+------------------+-----+
+            || FOO          |                  | bar |
+            || uses_env_var | bar              |     |
+            |+--------------+------------------+-----+
+            |
+            |Unused keys (3):
+            |+------------+------------------+------+
+            || Key        | application.conf | Env  |
+            |+------------+------------------+------+
+            || UNUSED_ENV |                  | nope |
+            || foo.bar    | 9000             |      |
+            || my.host    | prod.example.com |      |
+            |+------------+------------------+------+
+          """.stripMargin.trim
+        )
       }
     }
 

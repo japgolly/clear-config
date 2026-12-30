@@ -142,10 +142,10 @@ object Hocon {
         val result: Either[String, ConfigStore[F]] =
           parsed.flatMap { layerCfg =>
             try {
-              val layerPaths         = collectPaths(layerCfg)
-              val layerWithMerged    = layerCfg.withFallback(mergedClean).resolve()
-              val layerWithMergedMap = collectLeafValues(layerCfg.root, layerWithMerged, layerPaths)
-              val layerKeys          = layerWithMergedMap.keySet
+              val layerPaths                         = collectPaths(layerCfg)
+              val layerWithMerged                    = layerCfg.withFallback(mergedClean).resolve()
+              val (layerWithMergedMap, layerAllDeps) = collectLeafValuesAndDeps(layerCfg.root, layerWithMerged, layerPaths)
+              val layerKeys                          = layerWithMergedMap.keySet
 
               val shadowedKeys = layerKeys & higherKeys
               val selfMap: Map[String, Option[String]] =
@@ -168,8 +168,11 @@ object Hocon {
                   v.map(k -> _)
                 }.toMap
 
+              val layerDeps: Map[String, Set[String]] =
+                layerAllDeps.iterator.filter { case (k, _) => !higherKeys.contains(k) }.toMap
+
               higherKeys ++= layerKeys
-              Right(ConfigStore.ofOptionMap[F](layerMap))
+              Right(ConfigStore.ofOptionMap[F](layerMap, layerDeps))
             } catch {
               case NonFatal(e) => Left(errorMessage(e))
             }
@@ -288,30 +291,127 @@ object Hocon {
       }
     }
 
-  private def collectLeafValues(
+  private def referencedPaths(rawVal: ConfigValue): Set[String] = {
+    val refs = Set.newBuilder[String]
+    val spy  = new ConfigResolver {
+      override def lookup(refPath: String): ConfigValue = {
+        refs += refPath
+        null
+      }
+      override def withFallback(fallback: ConfigResolver): ConfigResolver = this
+    }
+    val opts = ConfigResolveOptions.defaults()
+      .setUseSystemEnvironment(false)
+      .setAllowUnresolved(true)
+      .appendResolver(spy)
+    try {
+      ConfigFactory.empty().root.withValue(ProbeKey, rawVal).toConfig.resolve(opts)
+      ()
+    } catch {
+      case NonFatal(_) => ()
+    }
+    refs.result()
+  }
+
+  private def collectLeafValuesAndDeps(
     layerRoot: ConfigObject,
     layerWithMerged: Config,
     paths: Vector[Vector[String]],
-  ): Map[String, Option[String]] = {
-    val b = Map.newBuilder[String, Option[String]]
+  ): (Map[String, Option[String]], Map[String, Set[String]]) = {
+    val valuesB = Map.newBuilder[String, Option[String]]
+    var depsMap = Map.empty[String, Set[String]]
 
-    def visitValue(key: String, value: ConfigValue): Unit =
+    def addDep(from: String, to: String): Unit =
+      if (to != from)
+        depsMap = depsMap.updated(from, depsMap.getOrElse(from, Set.empty) + to)
+
+    def collectLeaves(relPath: Vector[String], value: ConfigValue, out: scala.collection.mutable.Builder[(Vector[String], ConfigValue), Vector[(Vector[String], ConfigValue)]]): Unit =
       value match {
         case obj: ConfigObject =>
           for (e <- obj.entrySet.asScala)
-            visitValue(s"$key.${e.getKey}", e.getValue)
-        case _ if value.valueType == ConfigValueType.NULL =>
-          b += ((key, None))
-          ()
+            collectLeaves(relPath :+ e.getKey, e.getValue, out)
         case _ =>
-          b += ((key, Option(value.unwrapped).map("" + _)))
+          out += ((relPath, value))
           ()
       }
 
+    def leafOption(value: ConfigValue): Option[String] =
+      if (value.valueType == ConfigValueType.NULL)
+        None
+      else
+        Option(value.unwrapped).map("" + _)
+
     for (path <- paths) {
-      resolveOwnPath(layerRoot, layerWithMerged, path).foreach(visitValue(path.mkString("."), _))
+      val prefix = path.mkString(".")
+      val rawOpt = lookupPath(layerRoot, path)
+      val refs: Set[String] = rawOpt match {
+        case Some(rawVal) if !isResolved(rawVal) => referencedPaths(rawVal)
+        case _                                   => Set.empty
+      }
+
+      resolveOwnPath(layerRoot, layerWithMerged, path).foreach {
+        case obj: ConfigObject =>
+          val leavesB = Vector.newBuilder[(Vector[String], ConfigValue)]
+          collectLeaves(Vector.empty, obj, leavesB)
+          val leaves = leavesB.result()
+
+          for ((relPath, leafVal) <- leaves) {
+            val leafKey = s"$prefix.${relPath.mkString(".")}"
+            valuesB += ((leafKey, leafOption(leafVal)))
+            ()
+          }
+
+          if (refs.nonEmpty) {
+            var inheritedLeafKeys = Set.empty[String]
+            var nonObjRefs        = Vector.empty[(String, Option[ConfigValue])]
+
+            for (ref <- refs) {
+              val refSegs = ConfigUtil.splitPath(ref).asScala.toVector
+              val refKey  = refSegs.mkString(".")
+              lookupPath(layerWithMerged.root, refSegs) match {
+                case Some(refObj: ConfigObject) =>
+                  for ((relPath, leafVal) <- leaves) {
+                    lookupPath(refObj, relPath).foreach { refLeafVal =>
+                      if (leafVal eq refLeafVal) {
+                        val leafKey    = s"$prefix.${relPath.mkString(".")}"
+                        val refLeafKey = s"$refKey.${relPath.mkString(".")}"
+                        addDep(leafKey, refLeafKey)
+                        inheritedLeafKeys += leafKey
+                      }
+                    }
+                  }
+                case other =>
+                  nonObjRefs :+= ((refKey, other))
+              }
+            }
+
+            if (nonObjRefs.nonEmpty) {
+              val allLeafKeys = leaves.map { case (relPath, _) => s"$prefix.${relPath.mkString(".")}" }
+              val localLeafKeys = allLeafKeys.filterNot(inheritedLeafKeys.contains)
+              val fallbackTargets = if (localLeafKeys.nonEmpty) localLeafKeys else allLeafKeys
+              for ((refKey, refValOpt) <- nonObjRefs) {
+                val exactMatches = refValOpt.toVector.flatMap { refVal =>
+                  leaves.collect {
+                    case (relPath, leafVal) if leafVal eq refVal => s"$prefix.${relPath.mkString(".")}"
+                  }
+                }
+                val targets = if (exactMatches.nonEmpty) exactMatches else fallbackTargets
+                targets.foreach(addDep(_, refKey))
+              }
+            }
+          }
+
+        case leafVal =>
+          valuesB += ((prefix, leafOption(leafVal)))
+          ()
+          for (ref <- refs) {
+            val refKey = ConfigUtil.splitPath(ref).asScala.mkString(".")
+            addDep(prefix, refKey)
+          }
+      }
     }
-    b.result()
+
+    (valuesB.result(), depsMap)
   }
 
   private[clearconfig] def sourceName(url: URL): ConfigSourceName = {
@@ -355,9 +455,10 @@ object Hocon {
   def wrap[F[_]](name: ConfigSourceName, config: => Config)(implicit F: Applicative[F]): ConfigSource[F] = {
     val prepare: F[Either[String, ConfigStore[F]]] = F.point {
       try {
-        var cfg = config
-        cfg = cfg.resolve()
-        Right(ConfigStore.ofOptionMap[F](configToMap(cfg)))
+        val rawCfg   = config
+        val resolved = rawCfg.resolve()
+        val (_, deps) = collectLeafValuesAndDeps(rawCfg.root, resolved, collectPaths(rawCfg))
+        Right(ConfigStore.ofOptionMap[F](configToMap(resolved), deps))
       } catch {
         case NonFatal(e) => Left(errorMessage(e))
       }
