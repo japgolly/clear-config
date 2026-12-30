@@ -71,9 +71,12 @@ private[internals] object ReportCreation {
         store.allValues.map(
           _.iterator
           .filter(kv => !usedKeys.contains(kv._1))
-          .map {
-            case (k, Some(v)) => k -> Map(src -> Lookup.Found(k, v))
-            case (k, None)    => k -> Map(src -> Lookup.ExplicitNone(k))
+          .map { case (k, ov) =>
+            val lookup: Lookup = ov match {
+              case Some(v) => Lookup.Found(k, v)
+              case None    => Lookup.ExplicitNone(k)
+            }
+            k -> Map(src -> lookup)
           }
           .toMap
         )
