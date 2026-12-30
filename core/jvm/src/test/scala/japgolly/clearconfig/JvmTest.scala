@@ -33,7 +33,7 @@ object JvmTest extends TestSuite {
     }
 
     "propFileOnFS" - {
-      val tmpFile = new File(s"/tmp/config-test-${UUID.randomUUID()}.props")
+      val tmpFile = new File(System.getProperty("java.io.tmpdir"), s"config-test-${UUID.randomUUID()}.props")
       tmpFile.deleteOnExit()
 
       "found" - {
