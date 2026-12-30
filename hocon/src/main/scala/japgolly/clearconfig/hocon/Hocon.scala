@@ -28,28 +28,41 @@ object Hocon {
 
   /** This is similar behaviour to [[ConfigFactory.load()]]. */
   def load[F[_]]()(implicit F: Applicative[F]): ConfigSources[F] = {
+    val resProp  = sys.props.get("config.resource")
+    val fileProp = sys.props.get("config.file")
+    val urlProp  = sys.props.get("config.url")
+    val setProps = List(
+      resProp.map(v => s"config.resource='$v'"),
+      fileProp.map(v => s"config.file='$v'"),
+      urlProp.map(v => s"config.url='$v'"),
+    ).flatten
+
     val main: Seq[(ConfigSourceName, () => Config)] =
-      sys.props.get("config.resource").map { r =>
-        val name = normaliseResourceName(r)
-        val opts = ConfigParseOptions.defaults().setAllowMissing(false)
-        Seq(ConfigSourceName(name) -> (() => ConfigFactory.parseResources(name, opts)))
-      }
-        .orElse(sys.props.get("config.file").map { f =>
-          val file = new File(f)
+      if (setProps.size > 1) {
+        val msg = s"More than one HOCON config override property is set: ${setProps.mkString(", ")}."
+        Seq(ConfigSourceName("HOCON") -> (() => throw new IllegalStateException(msg)))
+      } else
+        resProp.map { r =>
+          val name = normaliseResourceName(r)
           val opts = ConfigParseOptions.defaults().setAllowMissing(false)
-          Seq(ConfigSourceName(file.getName) -> (() => ConfigFactory.parseFile(file, opts)))
-        })
-        .orElse(sys.props.get("config.url").map { u =>
-          try {
-            val url  = new URL(u)
+          Seq(ConfigSourceName(name) -> (() => ConfigFactory.parseResources(name, opts)))
+        }
+          .orElse(fileProp.map { f =>
+            val file = new File(f)
             val opts = ConfigParseOptions.defaults().setAllowMissing(false)
-            Seq(sourceName(url) -> (() => ConfigFactory.parseURL(url, opts)))
-          } catch {
-            case NonFatal(e) =>
-              Seq(ConfigSourceName(u) -> (() => throw e))
-          }
-        })
-        .getOrElse(defaultAppLayers())
+            Seq(ConfigSourceName(file.getName) -> (() => ConfigFactory.parseFile(file, opts)))
+          })
+          .orElse(urlProp.map { u =>
+            try {
+              val url  = new URL(u)
+              val opts = ConfigParseOptions.defaults().setAllowMissing(false)
+              Seq(sourceName(url) -> (() => ConfigFactory.parseURL(url, opts)))
+            } catch {
+              case NonFatal(e) =>
+                Seq(ConfigSourceName(u) -> (() => throw e))
+            }
+          })
+          .getOrElse(defaultAppLayers())
 
     val layers = main :+ (ConfigSourceName("reference.conf") -> (() => ConfigFactory.parseResources("reference.conf")))
     resolveLayers[F](ConfigSource.system[F], () => systemPropertiesConfig(), layers)

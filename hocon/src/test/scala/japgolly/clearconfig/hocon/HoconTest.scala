@@ -353,6 +353,37 @@ object HoconTest extends TestSuite {
       }
     }
 
+    "multipleOverrideProps" - {
+      val k1    = "config.resource"
+      val k2    = "config.file"
+      val prev1 = sys.props.get(k1)
+      val prev2 = sys.props.get(k2)
+      try {
+        sys.props(k1) = "application.conf"
+        sys.props(k2) = "/tmp/other.conf"
+        val sources = Hocon.load[Id]()
+        val result  = ConfigDef.need[Int]("foo.bar").run(sources)
+        result match {
+          case ConfigResult.PreparationFailure(name, err) =>
+            assertEq(name.value, "HOCON")
+            assertContains(err, "More than one")
+            assertContains(err, "config.resource='application.conf'")
+            assertContains(err, "config.file='/tmp/other.conf'")
+          case other =>
+            fail(s"Expected PreparationFailure, got: $other")
+        }
+      } finally {
+        prev1 match {
+          case Some(v) => sys.props(k1) = v
+          case None    => sys.props.remove(k1); ()
+        }
+        prev2 match {
+          case Some(v) => sys.props(k2) = v
+          case None    => sys.props.remove(k2); ()
+        }
+      }
+    }
+
     "load" - {
       val sources = Hocon.load[Id]()
       val names = sources.highToLowPri.map(_.name.value)
