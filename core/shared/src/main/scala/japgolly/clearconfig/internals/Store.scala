@@ -8,10 +8,20 @@ import java.io.InputStream
 import java.util.Properties
 import scala.jdk.CollectionConverters._
 
-final class Store[F[_]](val all : F[Map[Key, String]],
-                        lookup  : Key => F[Lookup],
-                        queryMap: Key => List[Key],
-                        keyNorm: Option[Key => Key])(implicit F: Applicative[F]) {self =>
+final class Store[F[_]](val allValues: F[Map[Key, Option[String]]],
+                        lookup       : Key => F[Lookup],
+                        queryMap     : Key => List[Key],
+                        keyNorm      : Option[Key => Key],
+                        val keyDeps  : F[Map[Key, Set[Key]]])(implicit F: Applicative[F]) {self =>
+
+  def this(all     : F[Map[Key, String]],
+           lookup  : Key => F[Lookup],
+           queryMap: Key => List[Key],
+           keyNorm : Option[Key => Key])(implicit F: Applicative[F]) =
+    this(all.map(_.mapValuesNow(Some(_))), lookup, queryMap, keyNorm, F.pure(Map.empty))
+
+  val all: F[Map[Key, String]] =
+    allValues.map(_.collect { case (k, Some(v)) => k -> v })
 
   def apply(key: Key): F[Lookup] =
     keyNorm match {
@@ -21,24 +31,26 @@ final class Store[F[_]](val all : F[Map[Key, String]],
           .map(_.find(_ != Lookup.NotFound) getOrElse Lookup.NotFound)
 
       case Some(n) =>
-        all.map(m =>
+        allValues.map(m =>
           // quadratic but will never be large
           queryMap(key)
             .iterator
             .map(n)
             .map(q => m.find(kv => n(kv._1) == q))
             .firstDefined match {
-            case Some((k, v)) => Lookup.Found(k, v)
-            case None => Lookup.NotFound
+            case Some((k, Some(v))) => Lookup.Found(k, v)
+            case Some((k, None))    => Lookup.ExplicitNone(k)
+            case None               => Lookup.NotFound
           }
         )
     }
 
-  private def copy(all: F[Map[Key, String]] = self.all,
+  private def copy(allValues: F[Map[Key, Option[String]]] = self.allValues,
                    lookup: Key => F[Lookup] = self.lookup,
                    queryMap: Key => List[Key] = self.queryMap,
-                   keyNorm: Option[Key => Key] = self.keyNorm): Store[F] =
-    new Store(all, lookup, queryMap, keyNorm)
+                   keyNorm: Option[Key => Key] = self.keyNorm,
+                   keyDeps: F[Map[Key, Set[Key]]] = self.keyDeps): Store[F] =
+    new Store(allValues, lookup, queryMap, keyNorm, keyDeps)
 
   /** Expands each key query into multiple, and chooses the first that returns a result. */
   def mapKeyQueries(f: Key => List[Key]): Store[F] =
@@ -50,10 +62,10 @@ final class Store[F[_]](val all : F[Map[Key, String]],
   def mapValues(f: (Key, String) => String): Store[F] =
     copy(
       lookup = self(_).map {
-        case Lookup.Found(k, v) => Lookup.Found(k, f(k, v))
-        case l@(Lookup.NotFound | _: Lookup.Error) => l
+        case Lookup.Found(k, v)                                             => Lookup.Found(k, f(k, v))
+        case l@(Lookup.NotFound | _: Lookup.ExplicitNone | _: Lookup.Error) => l
       },
-      all = self.all.map(_.mapEntriesNow((k, v) => k -> f(k, v))))
+      allValues = self.allValues.map(_.mapEntriesNow((k, ov) => k -> ov.map(f(k, _)))))
 
   def normaliseKeys(f: Key => Key): Store[F] =
     copy(keyNorm = Some(keyNorm.fold(f)(f.compose)))
@@ -62,7 +74,7 @@ final class Store[F[_]](val all : F[Map[Key, String]],
     normaliseKeys(_.toLowerCase)
 
   def trans[G[_]: Applicative](t: F ~> G): Store[G] =
-    new Store(t(all), lookup.andThen(t.apply), queryMap, keyNorm)
+    new Store(t(allValues), lookup.andThen(t.apply), queryMap, keyNorm, t(keyDeps))
 }
 
 trait StoreObject {
@@ -73,7 +85,7 @@ trait StoreObject {
 
   final def apply[F[_]](all: F[Map[Key, String]],
                   lookup: Key => F[Lookup])(implicit F: Applicative[F]): Store[F] =
-    new Store(all, lookup, _ :: Nil, None)
+    new Store(all.map(_.mapValuesNow(Some(_))), lookup, _ :: Nil, None, F.pure(Map.empty))
 
   final def empty[F[_]](implicit F: Applicative[F]): Store[F] =
     apply(F.pure(Map.empty))
@@ -81,6 +93,21 @@ trait StoreObject {
   final def ofMap[F[_]](m: => Map[String, String])(implicit F: Applicative[F]): Store[F] = {
     lazy val m2 = m.mapKeysNow(Key.apply)
     apply(F.point(m2))
+  }
+
+  final def ofOptionMap[F[_]](
+    m: => Map[String, Option[String]],
+    deps: => Map[String, Set[String]] = Map.empty,
+  )(implicit F: Applicative[F]): Store[F] = {
+    lazy val m2    = m.mapKeysNow(Key.apply)
+    lazy val deps2 = deps.iterator.map { case (k, vs) => Key(k) -> vs.map(Key.apply) }.toMap
+    val allV       = F.point(m2)
+    val allDeps    = F.point(deps2)
+    new Store(allV, k => allV.map(map => map.get(k) match {
+      case Some(Some(v)) => Lookup.Found(k, v)
+      case Some(None)    => Lookup.ExplicitNone(k)
+      case None          => Lookup.NotFound
+    }), _ :: Nil, None, allDeps)
   }
 
   private def propsToMap(p: Properties): Map[Key, String] =

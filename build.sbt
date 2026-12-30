@@ -7,3 +7,4 @@ ThisBuild / versionScheme := Some("early-semver")
 val root    = ClearConfig.root
 val coreJVM = ClearConfig.coreJVM
 val coreJS  = ClearConfig.coreJS
+val hocon   = ClearConfig.hocon

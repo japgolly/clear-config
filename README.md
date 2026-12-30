@@ -5,6 +5,9 @@ A type-safe, FP, Scala config library.
 
 ```scala
 libraryDependencies += "com.github.japgolly.clearconfig" %%% "core" % "<ver>"
+
+// For HOCON support
+libraryDependencies += "com.github.japgolly.clearconfig" %% "hocon" % "<ver>"
 ```
 
 
@@ -333,14 +336,60 @@ myapp.redis.pool.time_between_eviction_runs_millis
 myapp.log_level
 ```
 
-# Java version
+# HOCON Support
+
+1. Switch over to using `ConfigDef` instead of using Typesafe's `Config#getXxx` methods.
+1. Instead of using `ConfigFactory.load()`, use `Hocon.load[F]()` as your config sources.
+1. (Optional) Mixin `Hocon.loadConfigDef` into your `ConfigDef`
+
+Before:
+
+```scala
+import com.typesafe.config.ConfigFactory
+
+Config conf = ConfigFactory.load();
+int fooBar = conf.getInt("foo.bar");
+```
+
+After:
+
+```scala
+import japgolly.clearconfig._
+import cats.Id
+import cats.implicits._
+
+val configDef = ConfigDef.need[Int]("foo.bar") <* Hocon.loadConfigDef
+val fooBar = configDef.run(Hocon.load[Id]()).getOrDie()
+```
+
+If you use `Config#getBytes`, request a `ByteSize` instance:
+
+```scala
+val configDef = ConfigDef.getOrParse[ByteSize]("file_size_limit", "100 MB")
+```
+
+Note that ClearConfig's default `ConfigValuePreprocessor` strips `#` comments and trims whitespace from values.
+Since HOCON already parses quotes and strips `#`/`//` comments itself, quoted HOCON strings containing `" # "`
+(e.g. `msg = "foo # bar"`) will be truncated unless you override the implicit `ConfigValuePreprocessor`:
+
+```scala
+implicit val configValuePreprocessor: ConfigValuePreprocessor =
+  ConfigValuePreprocessor.id // or ConfigValuePreprocessor.trim
+
+val fooBar = configDef.run(Hocon.load[Id]()).getOrDie()
+```
+
+# Other Languages
 
 There is a Java version of this library here:
 https://github.com/japgolly/clear-config-java
 
+And a Rust version of this library here:
+https://github.com/japgolly/clear-config-rs
+
 
 ##### Support:
 If you like what I do
-—my OSS libraries, my contributions to other OSS libs, [my programming blog](https://japgolly.blogspot.com)—
+— my OSS libraries, my contributions to other OSS libs, [my programming blog](https://japgolly.github.io/blog/) —
 and you'd like to support me, more content, more lib maintenance, [please become a patron](https://www.patreon.com/japgolly)!
 I do all my OSS work unpaid so showing your support will make a big difference.

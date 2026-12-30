@@ -43,6 +43,8 @@ private[internals] object ReportCreation {
             sv.value match {
               case Lookup.Found(k2, _) if k2 != k =>
                 Vector((k2, sv.source, sv.value), (k, sv.source, Lookup.NotFound))
+              case Lookup.ExplicitNone(k2) if k2 != k =>
+                Vector((k2, sv.source, sv.value), (k, sv.source, Lookup.NotFound))
               case _ =>
                 Vector((k, sv.source, sv.value))
             }
@@ -66,19 +68,59 @@ private[internals] object ReportCreation {
 
     val fProbablyUnused: F[M] =
       r.highToLowPri.traverse { case (src, store) =>
-        store.all.map(
+        store.allValues.map(
           _.iterator
           .filter(kv => !usedKeys.contains(kv._1))
-          .map(kv => kv._1 -> Map(src -> Lookup.Found(kv._1, kv._2)))
+          .map { case (k, ov) =>
+            val lookup: Lookup = ov match {
+              case Some(v) => Lookup.Found(k, v)
+              case None    => Lookup.ExplicitNone(k)
+            }
+            k -> Map(src -> lookup)
+          }
           .toMap
         )
       }.map(_.foldLeft(emptyM)(_ |+| _))
 
+    val fAllDeps: F[Map[Key, Set[Key]]] =
+      r.highToLowPri
+        .traverse(_._2.keyDeps)
+        .map(_.foldLeft(Map.empty[Key, Set[Key]]) { (acc, deps) =>
+          deps.foldLeft(acc) { case (m, (k, vs)) =>
+            m.updated(k, m.getOrElse(k, Set.empty) ++ vs)
+          }
+        })
+
     val fReport: F[Report] =
-      F.map2(fUsed, fProbablyUnused) { (used, probablyUnused) =>
-        val unused: M =
-          used.foldLeft(probablyUnused) { case (m, (k, usedValues)) =>
+      F.map3(fUsed, fProbablyUnused, fAllDeps) { (used0, probablyUnused, allDeps) =>
+        val unused0: M =
+          used0.foldLeft(probablyUnused) { case (m, (k, usedValues)) =>
             m.modifyValueOption(k, _.map(_.iterator.filter(kv => !usedValues.contains(kv._1)).toMap).filter(_.nonEmpty))
+          }
+
+        val (used, unused): (M, M) =
+          if (allDeps.isEmpty)
+            (used0, unused0)
+          else {
+            var visited = used0.keySet
+            var queue   = used0.keySet.toList
+            while (queue.nonEmpty) {
+              val k = queue.head
+              queue = queue.tail
+              for (dep <- allDeps.getOrElse(k, Set.empty)) {
+                if (!visited.contains(dep)) {
+                  visited += dep
+                  queue = dep :: queue
+                }
+              }
+            }
+            val promotedKeys = visited -- used0.keySet
+            if (promotedKeys.isEmpty)
+              (used0, unused0)
+            else {
+              val toPromote: M = unused0.iterator.filter(kv => promotedKeys.contains(kv._1)).toMap
+              (used0 |+| toPromote, unused0 -- toPromote.keySet)
+            }
           }
 
         val keysToObfuscate: Set[Key] =

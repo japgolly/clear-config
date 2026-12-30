@@ -472,5 +472,56 @@ object ConfigReportTest extends TestSuite {
           |+-----+----+
         """.stripMargin.trim)
     }
+
+    "explicitNone" - {
+      val s1 = ConfigSource.point[Id]("S1", ConfigStore.ofOptionMap[Id](Map(
+        "cleared"        -> None,
+        "clearedDefault" -> None,
+        "clearedOpt"     -> None,
+        "unusedNull"     -> None,
+        "kept"           -> Some("from-s1"),
+      )))
+      val s2 = ConfigSource.manual[Id]("S2")(
+        "cleared"        -> "from-s2",
+        "clearedDefault" -> "from-s2-2",
+        "clearedOpt"     -> "from-s2-3",
+        "kept"           -> "from-s2-kept",
+      )
+      val c = (
+        ConfigDef.get[String]("cleared"),
+        ConfigDef.getOrUse[String]("clearedDefault", "def"),
+        ConfigDef.need[String]("clearedOpt").whenAtLeastOneKeySpecified,
+        ConfigDef.need[String]("kept"),
+      ).tupled
+      val ((cleared, clearedDef, optCleared, kept), r) = c.withReport.run(s1 > s2).getOrDie()
+      assertEq(cleared, None)
+      assertEq(clearedDef, "def")
+      assertEq(optCleared, None)
+      assertEq(kept, "from-s1")
+      assertMultiline(r.full,
+        """
+          |3 sources (highest to lowest priority):
+          |  - S1
+          |  - S2
+          |  - Default
+          |
+          |Used keys (4):
+          |+----------------+---------+--------------+---------+
+          || Key            | S1      | S2           | Default |
+          |+----------------+---------+--------------+---------+
+          || cleared        | null    | from-s2      |         |
+          || clearedDefault | null    | from-s2-2    | def     |
+          || clearedOpt     | null    | from-s2-3    |         |
+          || kept           | from-s1 | from-s2-kept |         |
+          |+----------------+---------+--------------+---------+
+          |
+          |Unused keys (1):
+          |+------------+------+
+          || Key        | S1   |
+          |+------------+------+
+          || unusedNull | null |
+          |+------------+------+
+        """.stripMargin.trim)
+    }
   }
 }

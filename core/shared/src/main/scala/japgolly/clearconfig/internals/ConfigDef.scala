@@ -253,7 +253,7 @@ object ConfigDef extends ConfigDefCompanion {
               s2.queriesSince(s1).foldLeftM(true)((ok, k) => {
                 if (ok)
                   s2.queryCache(k).selected.map {
-                    case None | Some(SrcAndVal(_, Lookup.NotFound)) => true
+                    case None | Some(SrcAndVal(_, Lookup.NotFound | _: Lookup.ExplicitNone)) => true
                     case Some(SrcAndVal(_, _: Lookup.Found | _: Lookup.Error)) => false
                   }
                 else
@@ -344,6 +344,7 @@ object ConfigDef extends ConfigDefCompanion {
                     results.map(_.foldLeft[Option[SrcAndVal]](None) {
                       case (None, nameAndValue) => Some(nameAndValue)
                       case (found@Some(SrcAndVal(_, _: Lookup.Found)), _) => found
+                      case (explicitNone@Some(SrcAndVal(_, _: Lookup.ExplicitNone)), _) => explicitNone
                       case (error@Some(SrcAndVal(_, _: Lookup.Error)), _) => error
                       case (Some(SrcAndVal(_, Lookup.NotFound)), next) => Some(next)
                     })
@@ -355,9 +356,10 @@ object ConfigDef extends ConfigDefCompanion {
 
             val result: F[StepResult[A]] =
               vo.selected.map {
-                case None                                            => doIt(k, None)
+                case None                                       => doIt(k, None)
                 case Some(SrcAndVal(name, found: Lookup.Found)) => doIt(k, Some(Origin.Read(k, name, found)))
                 case Some(SrcAndVal(_, Lookup.NotFound))        => doIt(k, None)
+                case Some(SrcAndVal(_, _: Lookup.ExplicitNone)) => doIt(k, None)
                 case Some(SrcAndVal(n, e: Lookup.Error))        => StepResult.Failure(Map(k -> Some((n, e))), Set.empty)
               }
 
