@@ -23,6 +23,7 @@
 * Catch only `NonFatal` exceptions in `Util.eitherTry`
 * Catch overflow errors in `ConfigValueParser[FiniteDuration]`
 * Catch parse errors in `expandInlineProperties`
+* Error when a key is ambiguous to a source (eg. when a source is case-insensitive)
 * Fallback to `toString` when Throwable.getMessage is null in ConfigSource errors
 * Fix GitHub repository name in build.sbt homepage and Scala.js source maps
 * Fix resource leak in `LogbackFunctions.readResource`

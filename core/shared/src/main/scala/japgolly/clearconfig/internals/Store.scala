@@ -23,27 +23,49 @@ final class Store[F[_]](val allValues: F[Map[Key, Option[String]]],
   lazy val all: F[Map[Key, String]] =
     allValues.map(_.collect { case (k, Some(v)) => k -> v })
 
-  def apply(key: Key): F[Lookup] =
-    keyNorm match {
+  private lazy val normIndex: Option[(Key => Key, F[Map[Key, Vector[(Key, Option[String])]]])] =
+    keyNorm.map { n =>
+      val idx = allValues.map { m =>
+        m.toVector
+          .sortBy(_._1.value)
+          .groupBy(kv => n(kv._1))
+      }
+      (n, idx)
+    }
+
+  def apply(key: Key): F[Lookup] = {
+    val candidates = queryMap(key)
+    normIndex match {
       case None =>
-        queryMap(key)
+        candidates
           .traverse(lookup)
           .map(_.find(_ != Lookup.NotFound) getOrElse Lookup.NotFound)
 
-      case Some(n) =>
-        allValues.map(m =>
-          // quadratic but will never be large
-          queryMap(key)
+      case Some((n, fIndex)) =>
+        F.map2(fIndex, candidates.traverse(lookup)) { (index, lookupResults) =>
+          candidates
             .iterator
-            .map(n)
-            .map(q => m.find(kv => n(kv._1) == q))
-            .firstDefined match {
-            case Some((k, Some(v))) => Lookup.Found(k, v)
-            case Some((k, None))    => Lookup.ExplicitNone(k)
-            case None               => Lookup.NotFound
-          }
-        )
+            .zip(lookupResults.iterator)
+            .map { case (q, directLookup) =>
+              directLookup match {
+                case err: Lookup.Error => err
+                case _ =>
+                  index.get(n(q)) match {
+                    case Some(Vector((k, Some(v)))) => Lookup.Found(k, v)
+                    case Some(Vector((k, None)))    => Lookup.ExplicitNone(k)
+                    case Some(many) if many.size > 1 =>
+                      val keys = many.iterator.map(_._1.value).mkString(", ")
+                      Lookup.Error(s"Ambiguous key: matches $keys.", None)
+                    case _ =>
+                      directLookup
+                  }
+              }
+            }
+            .find(_ != Lookup.NotFound)
+            .getOrElse(Lookup.NotFound)
+        }
     }
+  }
 
   private def copy(allValues: F[Map[Key, Option[String]]] = self.allValues,
                    lookup: Key => F[Lookup] = self.lookup,
@@ -61,8 +83,8 @@ final class Store[F[_]](val allValues: F[Map[Key, Option[String]]],
 
   def mapValues(f: (Key, String) => String): Store[F] =
     copy(
-      lookup = self(_).map {
-        case Lookup.Found(k, v)                                             => Lookup.Found(k, f(k, v))
+      lookup = k => self.lookup(k).map {
+        case Lookup.Found(k2, v)                                            => Lookup.Found(k2, f(k2, v))
         case l@(Lookup.NotFound | _: Lookup.ExplicitNone | _: Lookup.Error) => l
       },
       allValues = self.allValues.map(_.mapEntriesNow((k, ov) => k -> ov.map(f(k, _)))))

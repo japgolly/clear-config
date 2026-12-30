@@ -386,6 +386,38 @@ object ConfigTest extends TestSuite {
       }
     }
 
+    "caseInsensitive" - {
+      "ambiguous" - {
+        val s = ConfigSource.manual[Id]("S")("foo" -> "1", "FOO" -> "2").caseInsensitive
+        assertEq(
+          ConfigDef.need[String]("foo").run(s),
+          ConfigResult.QueryFailure(
+            Map(Key("foo") -> Some((s.name, Lookup.Error("Ambiguous key: matches FOO, foo.", None)))),
+            Set.empty,
+            Vector(s.name),
+          ),
+        )
+      }
+
+      "customLookup" - {
+        val s = srcE.caseInsensitive
+        assertEq(
+          ConfigDef.get[String]("x").run(s),
+          ConfigResult.QueryFailure(
+            Map(Key("x") -> Some((s.name, Lookup.Error("This source is fake!", None)))),
+            Set.empty,
+            Vector(s.name),
+          ),
+        )
+      }
+
+      "explicitNone" - {
+        val s1 = ConfigSource.manualOptions[Id]("S1")("Ab" -> None).caseInsensitive
+        val s2 = ConfigSource.manual[Id]("S2")("ab" -> "from-s2")
+        assertEq(ConfigDef.get[String]("ab").run(s1 > s2), ConfigResult.Success(Option.empty[String]))
+      }
+    }
+
     "environment" - {
       val s = ConfigSource.environment[Id]
       val (v, _) = ConfigDef.get[String]("PATH").withReport.run(s).getOrDie()
