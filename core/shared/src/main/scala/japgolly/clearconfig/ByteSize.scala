@@ -1,5 +1,6 @@
 package japgolly.clearconfig
 
+import cats.Order
 import japgolly.clearconfig.internals.ValueParser
 import java.math.MathContext
 import java.util.regex.Pattern
@@ -7,6 +8,22 @@ import java.util.regex.Pattern
 final case class ByteSize(bytes: Long)
 
 object ByteSize {
+
+  val Zero: ByteSize = ByteSize(0L)
+
+  def kb(n: Long) : ByteSize = ByteSize(Math.multiplyExact(n, 1_000L))
+  def mb(n: Long) : ByteSize = ByteSize(Math.multiplyExact(n, 1_000_000L))
+  def gb(n: Long) : ByteSize = ByteSize(Math.multiplyExact(n, 1_000_000_000L))
+  def tb(n: Long) : ByteSize = ByteSize(Math.multiplyExact(n, 1_000_000_000_000L))
+  def pb(n: Long) : ByteSize = ByteSize(Math.multiplyExact(n, 1_000_000_000_000_000L))
+  def eb(n: Long) : ByteSize = ByteSize(Math.multiplyExact(n, 1_000_000_000_000_000_000L))
+
+  def kib(n: Long): ByteSize = ByteSize(Math.multiplyExact(n, 1024L))
+  def mib(n: Long): ByteSize = ByteSize(Math.multiplyExact(n, 1024L * 1024L))
+  def gib(n: Long): ByteSize = ByteSize(Math.multiplyExact(n, 1024L * 1024L * 1024L))
+  def tib(n: Long): ByteSize = ByteSize(Math.multiplyExact(n, 1024L * 1024L * 1024L * 1024L))
+  def pib(n: Long): ByteSize = ByteSize(Math.multiplyExact(n, 1024L * 1024L * 1024L * 1024L * 1024L))
+  def eib(n: Long): ByteSize = ByteSize(Math.multiplyExact(n, 1024L * 1024L * 1024L * 1024L * 1024L * 1024L))
 
   private val BigInt0       = BigInt(0)
   private val BigInt1       = BigInt(1)
@@ -89,6 +106,12 @@ object ByteSize {
       }
     }
   }
+
+  implicit lazy val ordering: Ordering[ByteSize] =
+    Ordering.by(_.bytes)
+
+  implicit lazy val catsOrder: Order[ByteSize] =
+    Order.from((a, b) => java.lang.Long.compare(a.bytes, b.bytes))
 
   implicit def valueParser: ValueParser[ByteSize] =
     ValueParser(parse(_))

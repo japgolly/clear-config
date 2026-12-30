@@ -1,13 +1,11 @@
 package japgolly.clearconfig
 
-import cats.Eq
+import cats.{Id, Order}
 import cats.instances.all._
 import japgolly.microlibs.testutil.TestUtil._
 import utest._
 
 object ByteSizeTest extends TestSuite {
-
-  private implicit val eqByteSize: Eq[ByteSize] = Eq.fromUniversalEquals
 
   private def testOk(input: String, expected: Long): Unit =
     assertEq(input, ByteSize.parse(input), Right(ByteSize(expected)))
@@ -179,6 +177,33 @@ object ByteSizeTest extends TestSuite {
       testBad("1 ZiB", "overflow")
       testBad("1 YB", "overflow")
       testBad("1 YiB", "overflow")
+    }
+
+    "helpers" - {
+      assertEq(ByteSize.Zero, ByteSize(0L))
+      assertEq(ByteSize.kb(2), ByteSize(2_000L))
+      assertEq(ByteSize.mb(3), ByteSize(3_000_000L))
+      assertEq(ByteSize.gb(4), ByteSize(4_000_000_000L))
+      assertEq(ByteSize.tb(5), ByteSize(5_000_000_000_000L))
+      assertEq(ByteSize.pb(6), ByteSize(6_000_000_000_000_000L))
+      assertEq(ByteSize.eb(7), ByteSize(7_000_000_000_000_000_000L))
+      assertEq(ByteSize.kib(2), ByteSize(2_048L))
+      assertEq(ByteSize.mib(3), ByteSize(3L * 1024L * 1024L))
+      assertEq(ByteSize.gib(4), ByteSize(4L * 1024L * 1024L * 1024L))
+      assertEq(ByteSize.tib(5), ByteSize(5L * 1024L * 1024L * 1024L * 1024L))
+      assertEq(ByteSize.pib(6), ByteSize(6L * 1024L * 1024L * 1024L * 1024L * 1024L))
+      assertEq(ByteSize.eib(7), ByteSize(7L * 1024L * 1024L * 1024L * 1024L * 1024L * 1024L))
+    }
+
+    "typeclasses" - {
+      assert(Ordering[ByteSize].lt(ByteSize.kb(1), ByteSize.kib(1)))
+      assert(Order[ByteSize].lt(ByteSize.kb(1), ByteSize.kib(1)))
+
+      val cfg = ConfigDef.need[ByteSize]("limit").ensure_>=(ByteSize.kib(1)).ensure_<=(ByteSize.mb(10))
+      val ok  = ConfigSource.manual[Id]("S")("limit" -> "5 MB")
+      val low = ConfigSource.manual[Id]("S")("limit" -> "500 B")
+      assertEq(cfg.run(ok).toEither, Right(ByteSize.mb(5)))
+      assert(cfg.run(low).toEither.isLeft)
     }
 
   }
