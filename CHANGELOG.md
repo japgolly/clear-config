@@ -11,6 +11,7 @@
 
 ### Details
 
+* Catch only `NonFatal` exceptions in `Util.eitherTry`
 * Catch overflow errors in `ConfigValueParser[FiniteDuration]`
 * Fix resource leak in `LogbackFunctions.readResource`
 * Safely read Java `Properties` in `Store.ofJavaProps`
