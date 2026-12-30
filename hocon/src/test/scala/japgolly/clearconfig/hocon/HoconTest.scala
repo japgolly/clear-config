@@ -188,9 +188,70 @@ object HoconTest extends TestSuite {
       }
     }
 
+    "file" - {
+      "existing" - {
+        val f   = new java.io.File(getClass.getResource("/application.conf").toURI)
+        val src = Hocon.file[Id](f, optional = false)
+        assertEq(src.name.value, "application.conf")
+        assertSourceContents(src)(
+          "foo.bar"      -> "9000",
+          "uses_env_var" -> "bar",
+          "my.host"      -> "prod.example.com",
+        )
+      }
+
+      "missingOptional" - {
+        val f   = new java.io.File("/tmp/clearconfig-does-not-exist-test.conf")
+        val src = Hocon.file[Id](f, optional = true)
+        assertEq(src.name.value, "clearconfig-does-not-exist-test.conf")
+        assertSourceContents(src)()
+      }
+
+      "missingRequired" - {
+        val f   = new java.io.File("/tmp/clearconfig-does-not-exist-test.conf")
+        val src = Hocon.file[Id](f, optional = false)
+        assertEq(src.name.value, "clearconfig-does-not-exist-test.conf")
+        assertSourceError(src, "No such file")
+      }
+    }
+
+    "url" - {
+      "existing" - {
+        val u   = getClass.getResource("/application.conf")
+        val src = Hocon.url[Id](u, optional = false)
+        assertEq(src.name.value, "application.conf")
+        assertSourceContents(src)(
+          "foo.bar"      -> "9000",
+          "uses_env_var" -> "bar",
+          "my.host"      -> "prod.example.com",
+        )
+      }
+
+      "missingOptional" - {
+        val u   = new java.io.File("/tmp/clearconfig-does-not-exist-test.conf").toURI.toURL
+        val src = Hocon.url[Id](u, optional = true)
+        assertEq(src.name.value, "clearconfig-does-not-exist-test.conf")
+        assertSourceContents(src)()
+      }
+
+      "missingRequired" - {
+        val u   = new java.io.File("/tmp/clearconfig-does-not-exist-test.conf").toURI.toURL
+        val src = Hocon.url[Id](u, optional = false)
+        assertEq(src.name.value, "clearconfig-does-not-exist-test.conf")
+        assertSourceError(src, "No such file")
+      }
+
+      "sourceName" - {
+        assertEq(Hocon.sourceName(new java.net.URL("https://example.com/")).value, "example.com")
+        assertEq(Hocon.sourceName(new java.net.URL("https://example.com")).value, "example.com")
+        assertEq(Hocon.sourceName(new java.net.URL("https://example.com/a/b/prod.conf?token=123")).value, "prod.conf")
+        assertEq(Hocon.sourceName(new java.net.URL("file:///a/b/app.conf")).value, "app.conf")
+      }
+    }
+
     "invalidUrl" - {
       "url" - {
-        val src = Hocon.url[Id]("not a valid url")
+        val src = Hocon.url[Id]("not a valid url", optional = false)
         assertEq(src.name.value, "not a valid url")
         assertSourceError(src, "no protocol")
       }

@@ -1,7 +1,7 @@
 package japgolly.clearconfig.hocon
 
 import cats.Applicative
-import com.typesafe.config.{Config, ConfigException, ConfigFactory, ConfigObject, ConfigResolveOptions, ConfigValue, ConfigValueType}
+import com.typesafe.config._
 import japgolly.clearconfig._
 import java.io.File
 import java.net.URL
@@ -29,12 +29,14 @@ object Hocon {
       sys.props.get("config.resource").map(r => Seq(ConfigSourceName(r) -> (() => ConfigFactory.parseResources(r))))
         .orElse(sys.props.get("config.file").map { f =>
           val file = new File(f)
-          Seq(ConfigSourceName(file.getName) -> (() => ConfigFactory.parseFile(file)))
+          val opts = ConfigParseOptions.defaults().setAllowMissing(false)
+          Seq(ConfigSourceName(file.getName) -> (() => ConfigFactory.parseFile(file, opts)))
         })
         .orElse(sys.props.get("config.url").map { u =>
           try {
-            val url = new URL(u)
-            Seq(ConfigSourceName(url.getFile) -> (() => ConfigFactory.parseURL(url)))
+            val url  = new URL(u)
+            val opts = ConfigParseOptions.defaults().setAllowMissing(false)
+            Seq(sourceName(url) -> (() => ConfigFactory.parseURL(url, opts)))
           } catch {
             case NonFatal(e) =>
               Seq(ConfigSourceName(u) -> (() => throw e))
@@ -249,25 +251,33 @@ object Hocon {
     b.result()
   }
 
-  def url[F[_]](url: String)(implicit F: Applicative[F]): ConfigSource[F] =
+  private[hocon] def sourceName(url: URL): ConfigSourceName = {
+    val path = Option(url.getPath).getOrElse("")
+    val last = path.split('/').lastOption.filter(_.nonEmpty)
+    val name = last.orElse(Option(url.getHost).filter(_.nonEmpty)).getOrElse(url.toString)
+    ConfigSourceName(name)
+  }
+
+  def url[F[_]](url: String, optional: Boolean)(implicit F: Applicative[F]): ConfigSource[F] =
     try
-      this.url(new URL(url))
+      this.url(new URL(url), optional)
     catch {
       case NonFatal(e) =>
         ConfigSource(ConfigSourceName(url), F.point(Left(errorMessage(e))))
     }
 
-  def url[F[_]](url: URL)(implicit F: Applicative[F]): ConfigSource[F] = {
-    val name = ConfigSourceName(url.getFile)
-    wrap(name, ConfigFactory.parseURL(url))
+  def url[F[_]](url: URL, optional: Boolean)(implicit F: Applicative[F]): ConfigSource[F] = {
+    val opts = ConfigParseOptions.defaults().setAllowMissing(optional)
+    wrap(sourceName(url), ConfigFactory.parseURL(url, opts))
   }
 
-  def file[F[_]](filename: String)(implicit F: Applicative[F]): ConfigSource[F] =
-    this.file(new File(filename))
+  def file[F[_]](filename: String, optional: Boolean)(implicit F: Applicative[F]): ConfigSource[F] =
+    this.file(new File(filename), optional)
 
-  def file[F[_]](file: File)(implicit F: Applicative[F]): ConfigSource[F] = {
+  def file[F[_]](file: File, optional: Boolean)(implicit F: Applicative[F]): ConfigSource[F] = {
     val name = ConfigSourceName(file.getName)
-    wrap(name, ConfigFactory.parseFile(file))
+    val opts = ConfigParseOptions.defaults().setAllowMissing(optional)
+    wrap(name, ConfigFactory.parseFile(file, opts))
   }
 
   /** If a resource is not found, an empty config is used, rather than an exception. */
