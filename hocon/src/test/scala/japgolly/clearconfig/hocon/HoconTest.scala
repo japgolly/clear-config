@@ -566,6 +566,50 @@ object HoconTest extends TestSuite {
         assertSourceError(appSrc, "Could not resolve substitution")
         assertSourceContents(refSrc)("good" -> "42")
       }
+
+      "cycleDoesNotThrowEagerly" - {
+        val sources = layeredSources(
+          sysProps = Map.empty,
+          "application.conf" ->
+            """
+              |a = ${b}
+              |b = ${a}
+            """.stripMargin,
+          "reference.conf" -> "good = 42",
+        )
+        val Seq(_, appSrc, refSrc) = sources.highToLowPri
+        assertSourceError(appSrc, "cycle")
+        assertSourceContents(refSrc)("good" -> "42")
+
+        val result = ConfigDef.need[Int]("good").run(sources)
+        result match {
+          case ConfigResult.PreparationFailure(name, err) =>
+            assertEq(name.value, "application.conf")
+            assertContains(err, "cycle")
+          case other =>
+            fail(s"Expected PreparationFailure, got: $other")
+        }
+      }
+
+      "crossLayerTypeConflictDoesNotThrowEagerly" - {
+        val sources = layeredSources(
+          sysProps = Map.empty,
+          "application.conf" -> "a = { x = 1 }",
+          "reference.conf" ->
+            """
+              |a = [1]
+              |b = ${a} [2]
+            """.stripMargin,
+        )
+        val result = ConfigDef.need[String]("b").run(sources)
+        result match {
+          case ConfigResult.PreparationFailure(name, err) =>
+            assertEq(name.value, "application.conf")
+            assertContains(err, "Cannot concatenate")
+          case other =>
+            fail(s"Expected PreparationFailure, got: $other")
+        }
+      }
     }
 
     "demo" - {

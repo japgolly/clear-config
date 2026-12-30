@@ -107,11 +107,12 @@ object Hocon {
     val allValid: Vector[Config] =
       parsedSystem.toOption.toVector ++ parsedLayers.collect { case (_, Right(c)) => c }
 
-    val mergedResolved: Config =
-      allValid.foldRight(ConfigFactory.empty())(_.withFallback(_)).resolve(AllowUnresolved)
+    val mergedResult: Either[String, Config] =
+      try Right(allValid.foldRight(ConfigFactory.empty())(_.withFallback(_)).resolve(AllowUnresolved))
+      catch { case NonFatal(e) => Left(errorMessage(e)) }
 
     val mergedClean: Config =
-      stripUnresolved(mergedResolved.root).toConfig
+      mergedResult.fold(_ => ConfigFactory.empty(), r => stripUnresolved(r.root).toConfig)
 
     val mergedMap: Map[String, Option[String]] =
       configToMap(mergedClean)
@@ -119,9 +120,9 @@ object Hocon {
     var higherKeys: Set[String] =
       parsedSystem.toOption.map(configToMap(_).keySet).getOrElse(Set.empty)
 
-    val fileSources: Vector[ConfigSource[F]] =
+    val resolvedLayers: Vector[(ConfigSourceName, Either[String, ConfigStore[F]])] =
       parsedLayers.zipWithIndex.map { case ((name, parsed), idx) =>
-        val prepare: F[Either[String, ConfigStore[F]]] = F.point {
+        val result: Either[String, ConfigStore[F]] =
           parsed.flatMap { layerCfg =>
             try {
               val layerPaths         = collectPaths(layerCfg)
@@ -145,7 +146,7 @@ object Hocon {
                     if (higherKeys.contains(k))
                       selfMap.get(k).orElse(layerWithMergedMap.get(k))
                     else
-                      mergedMap.get(k)
+                      mergedMap.get(k).orElse(layerWithMergedMap.get(k))
                   v.map(k -> _)
                 }.toMap
 
@@ -155,9 +156,19 @@ object Hocon {
               case NonFatal(e) => Left(errorMessage(e))
             }
           }
-        }
-        ConfigSource(name, prepare)
+        (name, result)
       }
+
+    val finalLayers: Vector[(ConfigSourceName, Either[String, ConfigStore[F]])] =
+      mergedResult match {
+        case Left(err) if resolvedLayers.nonEmpty && resolvedLayers.forall(_._2.isRight) =>
+          resolvedLayers.updated(0, (resolvedLayers(0)._1, Left(err)))
+        case _ =>
+          resolvedLayers
+      }
+
+    val fileSources: Vector[ConfigSource[F]] =
+      finalLayers.map { case (name, res) => ConfigSource(name, F.point(res)) }
 
     val all = systemSource +: fileSources
     ConfigSources.highToLowPri(all: _*)
