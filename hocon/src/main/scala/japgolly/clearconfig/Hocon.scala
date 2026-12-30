@@ -49,13 +49,13 @@ object Hocon {
           .orElse(fileProp.map { f =>
             val file = new File(f)
             val opts = ConfigParseOptions.defaults().setAllowMissing(false)
-            Seq(ConfigSourceName(file.getName) -> (() => ConfigFactory.parseFile(file, opts)))
+            Seq(ConfigSourceName(file.getAbsolutePath) -> (() => ConfigFactory.parseFile(file, opts)))
           })
           .orElse(urlProp.map { u =>
             try {
               val url  = new URL(u)
               val opts = ConfigParseOptions.defaults().setAllowMissing(false)
-              Seq(sourceName(url) -> (() => ConfigFactory.parseURL(url, opts)))
+              Seq(ConfigSourceName(url.toString) -> (() => ConfigFactory.parseURL(url, opts)))
             } catch {
               case NonFatal(e) =>
                 Seq(ConfigSourceName(u) -> (() => throw e))
@@ -414,13 +414,6 @@ object Hocon {
     (valuesB.result(), depsMap)
   }
 
-  private[clearconfig] def sourceName(url: URL): ConfigSourceName = {
-    val path = Option(url.getPath).getOrElse("")
-    val last = path.split('/').lastOption.filter(_.nonEmpty)
-    val name = last.orElse(Option(url.getHost).filter(_.nonEmpty)).getOrElse(url.toString)
-    ConfigSourceName(name)
-  }
-
   def url[F[_]](url: String, optional: Boolean)(implicit F: Applicative[F]): ConfigSource[F] =
     try
       this.url(new URL(url), optional)
@@ -431,14 +424,14 @@ object Hocon {
 
   def url[F[_]](url: URL, optional: Boolean)(implicit F: Applicative[F]): ConfigSource[F] = {
     val opts = ConfigParseOptions.defaults().setAllowMissing(optional)
-    wrap(sourceName(url), ConfigFactory.parseURL(url, opts))
+    wrap(ConfigSourceName(url.toString), ConfigFactory.parseURL(url, opts))
   }
 
   def file[F[_]](filename: String, optional: Boolean)(implicit F: Applicative[F]): ConfigSource[F] =
     this.file(new File(filename), optional)
 
   def file[F[_]](file: File, optional: Boolean)(implicit F: Applicative[F]): ConfigSource[F] = {
-    val name = ConfigSourceName(file.getName)
+    val name = ConfigSourceName(file.getAbsolutePath)
     val opts = ConfigParseOptions.defaults().setAllowMissing(optional)
     wrap(name, ConfigFactory.parseFile(file, opts))
   }
