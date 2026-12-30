@@ -4,7 +4,7 @@ import japgolly.clearconfig.internals.ValueParser
 import java.math.MathContext
 import java.util.regex.Pattern
 
-final case class ByteSize(asLong: Long)
+final case class ByteSize(bytes: Long)
 
 object ByteSize {
 
@@ -74,9 +74,8 @@ object ByteSize {
                   Left(s"Byte size must be a whole number of bytes: '$str'")
                 else
                   Right(bd.setScale(0, BigDecimal.RoundingMode.HALF_UP).toBigInt)
-              } else {
+              } else
                 Right(BigInt(numStr) * multiplier)
-              }
 
             bytesResult.flatMap { bytes =>
               if (bytes < BigInt0)

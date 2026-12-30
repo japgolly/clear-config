@@ -68,7 +68,6 @@ object Hocon {
   }
 
   private[clearconfig] def defaultAppLayers(baseName: String = "application"): Seq[(ConfigSourceName, () => Config)] = {
-    // Default = application.{conf,json,properties}
     var app = Seq.empty[(ConfigSourceName, () => Config)]
     for (ext <- List("conf", "json", "properties")) {
       val filename = s"$baseName.$ext"
@@ -82,9 +81,11 @@ object Hocon {
           app :+= (ConfigSourceName(filename) -> (() => throw e))
       }
     }
-    if (app.isEmpty)
-      Seq(ConfigSourceName(s"$baseName.conf") -> (() => ConfigFactory.parseResources(s"$baseName.conf")))
-    else
+    if (app.isEmpty) {
+      // No resources found — show an empty blah.conf
+      val default = s"$baseName.conf"
+      Seq(ConfigSourceName(default) -> (() => ConfigFactory.parseResources(default)))
+    } else
       app
   }
 

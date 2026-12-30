@@ -204,6 +204,15 @@ object ValueParser {
           )
           .map(_.reverse)
       }
+
+    implicit def configValueParserSeq[A](implicit A: ValueParser[A]): ValueParser[Seq[A]] =
+      configValueParserList[A].map(_.toSeq)
+
+    implicit def configValueParserSet[A](implicit A: ValueParser[A]): ValueParser[Set[A]] =
+      configValueParserList[A].map(_.toSet)
+
+    implicit def configValueParserVector[A](implicit A: ValueParser[A]): ValueParser[Vector[A]] =
+      configValueParserList[A].map(_.toVector)
   }
 
 }

@@ -356,11 +356,11 @@ object ConfigDef extends ConfigDefCompanion {
 
             val result: F[StepResult[A]] =
               vo.selected.map {
-                case None                                          => doIt(k, None)
-                case Some(SrcAndVal(name, found: Lookup.Found))    => doIt(k, Some(Origin.Read(k, name, found)))
-                case Some(SrcAndVal(_, Lookup.NotFound))           => doIt(k, None)
-                case Some(SrcAndVal(_, _: Lookup.ExplicitNone))    => doIt(k, None)
-                case Some(SrcAndVal(n, e: Lookup.Error))           => StepResult.Failure(Map(k -> Some((n, e))), Set.empty)
+                case None                                       => doIt(k, None)
+                case Some(SrcAndVal(name, found: Lookup.Found)) => doIt(k, Some(Origin.Read(k, name, found)))
+                case Some(SrcAndVal(_, Lookup.NotFound))        => doIt(k, None)
+                case Some(SrcAndVal(_, _: Lookup.ExplicitNone)) => doIt(k, None)
+                case Some(SrcAndVal(n, e: Lookup.Error))        => StepResult.Failure(Map(k -> Some((n, e))), Set.empty)
               }
 
             // println(s"After [$k] - $s3")
