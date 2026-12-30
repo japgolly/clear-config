@@ -344,10 +344,10 @@ object Hocon {
   private def normaliseResourceName(filename: String): String =
     filename.replaceFirst("^/+", "")
 
-  /** If a resource is not found, an empty config is used, rather than an exception. */
-  def resource[F[_]](filename: String)(implicit F: Applicative[F]): ConfigSource[F] = {
+  def resource[F[_]](filename: String, optional: Boolean)(implicit F: Applicative[F]): ConfigSource[F] = {
     val name = normaliseResourceName(filename)
-    wrap(ConfigSourceName(name), ConfigFactory.parseResources(name))
+    val opts = ConfigParseOptions.defaults().setAllowMissing(optional)
+    wrap(ConfigSourceName(name), ConfigFactory.parseResources(name, opts))
   }
 
   def wrap[F[_]](name: ConfigSourceName, config: => Config)(implicit F: Applicative[F]): ConfigSource[F] = {

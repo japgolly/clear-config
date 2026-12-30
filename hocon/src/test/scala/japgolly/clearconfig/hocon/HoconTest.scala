@@ -39,7 +39,7 @@ object HoconTest extends TestSuite {
 
   override def tests = Tests {
     "reference" - {
-      assertSourceContents(Hocon.resource[Id]("reference.conf"))(
+      assertSourceContents(Hocon.resource[Id]("reference.conf", optional = false))(
         "test-example-1.foo" -> "This is a string",
         "test-example-1.nested.bar" -> "123",
         "data-center-generic.cluster-size" -> "6",
@@ -52,7 +52,7 @@ object HoconTest extends TestSuite {
     }
 
     "application" - {
-      assertSourceContents(Hocon.resource[Id]("application.conf"))(
+      assertSourceContents(Hocon.resource[Id]("application.conf", optional = false))(
         "foo.bar" -> "9000",
         "uses_env_var" -> "bar",
         "my.host" -> "prod.example.com",
@@ -61,7 +61,7 @@ object HoconTest extends TestSuite {
 
     "resourceLeadingSlash" - {
       "resource" - {
-        val src = Hocon.resource[Id]("/application.conf")
+        val src = Hocon.resource[Id]("/application.conf", optional = false)
         assertEq(src.name.value, "application.conf")
         assertSourceContents(src)(
           "foo.bar"      -> "9000",
@@ -92,8 +92,22 @@ object HoconTest extends TestSuite {
       }
     }
 
+    "resourceMissing" - {
+      "optional" - {
+        val src = Hocon.resource[Id]("does-not-exist.conf", optional = true)
+        assertEq(src.name.value, "does-not-exist.conf")
+        assertSourceContents(src)()
+      }
+
+      "required" - {
+        val src = Hocon.resource[Id]("does-not-exist.conf", optional = false)
+        assertEq(src.name.value, "does-not-exist.conf")
+        assertSourceError(src, "not found")
+      }
+    }
+
     "broken" - {
-      assertSourceError(Hocon.resource[Id]("broken.conf"), "Could not resolve substitution")
+      assertSourceError(Hocon.resource[Id]("broken.conf", optional = false), "Could not resolve substitution")
     }
 
     "nullValues" - {
