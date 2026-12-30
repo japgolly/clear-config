@@ -120,6 +120,12 @@ trait SourceObject {
   final def manual[F[_]](name: String, kvs: Map[String, String])(implicit F: Applicative[F]): Source[F] =
     point(name, ConfigStore.ofMap(kvs))
 
+  final def manualOptions[F[_]](name: String)(kvs: (String, Option[String])*)(implicit F: Applicative[F]): Source[F] =
+    manualOptions(name, kvs.toMap)
+
+  final def manualOptions[F[_]](name: String, kvs: Map[String, Option[String]])(implicit F: Applicative[F]): Source[F] =
+    point(name, ConfigStore.ofOptionMap(kvs))
+
   final def environment[F[_]](implicit F: Applicative[F]): Source[F] =
     point(SourceName.environment.value, ConfigStore.environment[F])
 
