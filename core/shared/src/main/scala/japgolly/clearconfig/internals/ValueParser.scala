@@ -161,7 +161,7 @@ object ValueParser {
           }
         }
       }
-      d.map(toScala)
+      d.mapCatch(toScala, e => Option(e.getMessage).getOrElse(e.toString))
     }
 
     implicit def configValueParserURI: ValueParser[URI] =

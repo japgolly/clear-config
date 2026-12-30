@@ -77,6 +77,14 @@ object ConfigValueParserTest extends TestSuite {
         testBad[Boolean]("")
       }
 
+      "finiteDuration" - {
+        import scala.concurrent.duration._
+        testOk[FiniteDuration]("3 min", 3.minutes)
+        testOk[FiniteDuration]("1 sec 500 ms", 1500.millis)
+        testBad[FiniteDuration]("500 years")
+        testBad[FiniteDuration]("500 years 1 ns", "cannot be expressed")
+      }
+
       "list" - {
         testOk("", List.empty[Int])
         testOk("[]", List.empty[Int])

@@ -11,6 +11,7 @@
 
 ### Details
 
+* Catch overflow errors in `ConfigValueParser[FiniteDuration]`
 * Fix resource leak in `LogbackFunctions.readResource`
 
 # 3.3.0
