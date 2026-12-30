@@ -20,7 +20,7 @@ final class Store[F[_]](val allValues: F[Map[Key, Option[String]]],
            keyNorm : Option[Key => Key])(implicit F: Applicative[F]) =
     this(all.map(_.mapValuesNow(Some(_))), lookup, queryMap, keyNorm, F.pure(Map.empty))
 
-  val all: F[Map[Key, String]] =
+  lazy val all: F[Map[Key, String]] =
     allValues.map(_.collect { case (k, Some(v)) => k -> v })
 
   def apply(key: Key): F[Lookup] =
