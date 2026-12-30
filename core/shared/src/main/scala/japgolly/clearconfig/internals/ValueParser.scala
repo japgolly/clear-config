@@ -1,6 +1,8 @@
 package japgolly.clearconfig.internals
 
 import cats.{Alternative, Monad}
+import cats.data._
+import cats.kernel.Order
 import japgolly.microlibs.stdlib_ext._
 import java.net.URI
 import java.time._
@@ -203,6 +205,20 @@ object ValueParser {
 
     implicit def configValueParserVector[A](implicit A: ValueParser[A]): ValueParser[Vector[A]] =
       configValueParserList[A].map(_.toVector)
+
+    implicit def configValueParserCatsNonEmptyList[A](implicit A: ValueParser[List[A]]): ValueParser[NonEmptyList[A]] =
+      A.mapAttempt { list =>
+        if (list.isEmpty)
+          Left("At least one element required.")
+        else
+          Right(NonEmptyList.fromListUnsafe(list))
+      }
+
+    implicit def configValueParserCatsNonEmptySet[A](implicit A: ValueParser[NonEmptyList[A]], O: Order[A]): ValueParser[NonEmptySet[A]] =
+      A.map(_.toNes)
+
+    implicit def configValueParserCatsNonEmptyVector[A](implicit A: ValueParser[NonEmptyList[A]]): ValueParser[NonEmptyVector[A]] =
+      A.map(_.toNev)
   }
 
 }

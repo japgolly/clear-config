@@ -3,10 +3,14 @@
 ### Highlights
 
 * Added HOCON support (see README for usage)
-* Added an implicit `ConfigValueParser[List[A]]` to parse lists
-* Added an implicit `ConfigValueParser[Seq[A]]`
-* Added an implicit `ConfigValueParser[Set[A]]`
-* Added an implicit `ConfigValueParser[Vector[A]]`
+* Added implicit `ConfigValueParser`s for:
+  * `List[A]`
+  * `Seq[A]`
+  * `Set[A]`
+  * `Vector[A]`
+  * `cats.data.NonEmptyList[A]`
+  * `cats.data.NonEmptySet[A]`
+  * `cats.data.NonEmptyVector[A]`
 * Added `ByteSize` to parse sizes in bytes (eg. "128 MB")
 * Ignore XML comments and local properties in Logback XML config scanning
 
