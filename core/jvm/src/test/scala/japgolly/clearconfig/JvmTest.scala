@@ -4,7 +4,7 @@ import cats.{Eq, Id}
 import japgolly.microlibs.testutil.TestUtil._
 import java.io.File
 import java.net.{InetAddress, URL}
-import java.nio.file.Files
+import java.nio.file.{Files, Path, Paths}
 import java.util.{Properties, UUID}
 import utest._
 
@@ -110,6 +110,11 @@ object JvmTest extends TestSuite {
 
       "file" - {
         assertEq(ConfigValueParser[File].parse("/tmp/foo.txt"), Right(new File("/tmp/foo.txt")))(Eq.fromUniversalEquals, implicitly)
+      }
+
+      "path" - {
+        assertEq(ConfigValueParser[Path].parse("/tmp/foo.txt"), Right(Paths.get("/tmp/foo.txt")))(Eq.fromUniversalEquals, implicitly)
+        assert(ConfigValueParser[Path].parse("bad\u0000path").isLeft)
       }
 
       "inetAddress" - {

@@ -92,6 +92,9 @@ object ValueParser {
         case _ => Left("Double expected.")
       })
 
+    implicit def configValueParserFloat: ValueParser[Float] =
+      id.mapOption(_.toFloatOption, "Float expected.")
+
     implicit def configValueParserInt: ValueParser[Int] =
       apply(_ match {
         case ParseInt(i) => Right(i)
@@ -103,6 +106,12 @@ object ValueParser {
         case ParseLong(l) => Right(l)
         case _ => Left("Long expected.")
       })
+
+    implicit def configValueParserBigInt: ValueParser[BigInt] =
+      id.mapCatch(BigInt(_), _ => "BigInt expected.")
+
+    implicit def configValueParserBigDecimal: ValueParser[BigDecimal] =
+      id.mapCatch(BigDecimal(_), _ => "BigDecimal expected.")
 
     implicit def configValueParserBoolean: ValueParser[Boolean] =
       apply(s =>

@@ -11,6 +11,10 @@
   * `cats.data.NonEmptyList[A]`
   * `cats.data.NonEmptySet[A]`
   * `cats.data.NonEmptyVector[A]`
+  * `Float`
+  * `BigInt`
+  * `BigDecimal`
+  * `java.nio.file.Path` (JVM only)
 * Added `ByteSize` to parse sizes in bytes (eg. "128 MB")
 * Ignore XML comments and local properties in Logback XML config scanning
 

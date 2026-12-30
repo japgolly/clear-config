@@ -42,6 +42,17 @@ object ConfigValueParserTest extends TestSuite {
         testBad[Double]("")
       }
 
+      "float" - {
+        testOk[Float]("123", 123f)
+        testOk[Float]("-3", -3.0f)
+        testOk[Float]("1.2", 1.2f)
+        testOk[Float]("0.2", 0.2f)
+        testOk[Float](".2", 0.2f)
+        testBad[Float]("X", "Float expected.")
+        testBad[Float]("123X")
+        testBad[Float]("")
+      }
+
       "int" - {
         testOk("123", 123)
         testOk("-3", -3)
@@ -56,6 +67,22 @@ object ConfigValueParserTest extends TestSuite {
         testOk("123", 123L)
         testOk("-3", -3L)
         testBad[Long]("X")
+      }
+
+      "bigInt" - {
+        testOk("123", BigInt(123))
+        testOk("-99999999999999999999999999", BigInt("-99999999999999999999999999"))
+        testBad[BigInt]("X", "BigInt expected.")
+        testBad[BigInt]("3.4")
+        testBad[BigInt]("")
+      }
+
+      "bigDecimal" - {
+        testOk("123", BigDecimal(123))
+        testOk("-3.5", BigDecimal("-3.5"))
+        testOk(".25", BigDecimal("0.25"))
+        testBad[BigDecimal]("X", "BigDecimal expected.")
+        testBad[BigDecimal]("")
       }
 
       "boolean" - {
