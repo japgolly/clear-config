@@ -59,6 +59,39 @@ object HoconTest extends TestSuite {
       )
     }
 
+    "resourceLeadingSlash" - {
+      "resource" - {
+        val src = Hocon.resource[Id]("/application.conf")
+        assertEq(src.name.value, "application.conf")
+        assertSourceContents(src)(
+          "foo.bar"      -> "9000",
+          "uses_env_var" -> "bar",
+          "my.host"      -> "prod.example.com",
+        )
+      }
+
+      "loadWithConfigResource" - {
+        val key  = "config.resource"
+        val prev = sys.props.get(key)
+        try {
+          sys.props(key) = "/application.conf"
+          val sources = Hocon.load[Id]()
+          assertSeq(sources.highToLowPri.map(_.name.value))(
+            ConfigSourceName.system.value,
+            "application.conf",
+            "reference.conf",
+          )
+          val fooBar = ConfigDef.need[Int]("foo.bar").run(sources).getOrDie()
+          assertEq(fooBar, 9000)
+        } finally {
+          prev match {
+            case Some(v) => sys.props(key) = v
+            case None    => sys.props.remove(key); ()
+          }
+        }
+      }
+    }
+
     "broken" - {
       assertSourceError(Hocon.resource[Id]("broken.conf"), "Could not resolve substitution")
     }

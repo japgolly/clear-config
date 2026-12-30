@@ -26,7 +26,11 @@ object Hocon {
   /** This is similar behaviour to [[ConfigFactory.load()]]. */
   def load[F[_]]()(implicit F: Applicative[F]): ConfigSources[F] = {
     val main: Seq[(ConfigSourceName, () => Config)] =
-      sys.props.get("config.resource").map(r => Seq(ConfigSourceName(r) -> (() => ConfigFactory.parseResources(r))))
+      sys.props.get("config.resource").map { r =>
+        val name = normaliseResourceName(r)
+        val opts = ConfigParseOptions.defaults().setAllowMissing(false)
+        Seq(ConfigSourceName(name) -> (() => ConfigFactory.parseResources(name, opts)))
+      }
         .orElse(sys.props.get("config.file").map { f =>
           val file = new File(f)
           val opts = ConfigParseOptions.defaults().setAllowMissing(false)
@@ -280,9 +284,14 @@ object Hocon {
     wrap(name, ConfigFactory.parseFile(file, opts))
   }
 
+  private def normaliseResourceName(filename: String): String =
+    filename.replaceFirst("^/+", "")
+
   /** If a resource is not found, an empty config is used, rather than an exception. */
-  def resource[F[_]](filename: String)(implicit F: Applicative[F]): ConfigSource[F] =
-    wrap(ConfigSourceName(filename), ConfigFactory.parseResources(filename))
+  def resource[F[_]](filename: String)(implicit F: Applicative[F]): ConfigSource[F] = {
+    val name = normaliseResourceName(filename)
+    wrap(ConfigSourceName(name), ConfigFactory.parseResources(name))
+  }
 
   def wrap[F[_]](name: ConfigSourceName, config: => Config)(implicit F: Applicative[F]): ConfigSource[F] = {
     val prepare: F[Either[String, ConfigStore[F]]] = F.point {
