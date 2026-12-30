@@ -1,8 +1,7 @@
-package japgolly.clearconfig.hocon
+package japgolly.clearconfig
 
 import cats.Applicative
 import com.typesafe.config._
-import japgolly.clearconfig._
 import java.io.File
 import java.net.URL
 import java.util.Properties
@@ -68,7 +67,7 @@ object Hocon {
     resolveLayers[F](ConfigSource.system[F], () => systemPropertiesConfig(), layers)
   }
 
-  private[hocon] def defaultAppLayers(baseName: String = "application"): Seq[(ConfigSourceName, () => Config)] = {
+  private[clearconfig] def defaultAppLayers(baseName: String = "application"): Seq[(ConfigSourceName, () => Config)] = {
     // Default = application.{conf,json,properties}
     var app = Seq.empty[(ConfigSourceName, () => Config)]
     for (ext <- List("conf", "json", "properties")) {
@@ -103,7 +102,7 @@ object Hocon {
     ConfigFactory.parseProperties(copy)
   }
 
-  private[hocon] def resolveLayers[F[_]](
+  private[clearconfig] def resolveLayers[F[_]](
     systemSource: ConfigSource[F],
     systemConfig: () => Config,
     layers: Seq[(ConfigSourceName, () => Config)],
@@ -312,7 +311,7 @@ object Hocon {
     b.result()
   }
 
-  private[hocon] def sourceName(url: URL): ConfigSourceName = {
+  private[clearconfig] def sourceName(url: URL): ConfigSourceName = {
     val path = Option(url.getPath).getOrElse("")
     val last = path.split('/').lastOption.filter(_.nonEmpty)
     val name = last.orElse(Option(url.getHost).filter(_.nonEmpty)).getOrElse(url.toString)

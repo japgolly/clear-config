@@ -1,9 +1,8 @@
-package japgolly.clearconfig.hocon
+package japgolly.clearconfig
 
 import cats.Id
 import cats.implicits._
 import com.typesafe.config.ConfigFactory
-import japgolly.clearconfig._
 import japgolly.microlibs.stdlib_ext.StdlibExt._
 import japgolly.microlibs.testutil.TestUtil._
 import sourcecode.Line
