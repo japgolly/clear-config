@@ -111,10 +111,17 @@ trait StoreObject {
   }
 
   private def propsToMap(p: Properties): Map[Key, String] =
-    p.keys().asScala.map { kx =>
-      val k = "" + kx
-      Key(k) -> p.getProperty(k)
-    }.toMap
+    p.synchronized {
+      val b = Map.newBuilder[Key, String]
+      for (k <- p.stringPropertyNames().asScala) {
+        val v = p.getProperty(k)
+        if (v != null) {
+          b += ((Key(k), v))
+          ()
+        }
+      }
+      b.result()
+    }
 
   final def ofJavaProps[F[_]](p: Properties)(implicit F: Applicative[F]): Store[F] = {
     lazy val m = propsToMap(p)

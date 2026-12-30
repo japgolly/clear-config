@@ -4,7 +4,7 @@ import cats.{Eq, Id}
 import japgolly.microlibs.testutil.TestUtil._
 import java.io.File
 import java.nio.file.Files
-import java.util.UUID
+import java.util.{Properties, UUID}
 import utest._
 
 object JvmTest extends TestSuite {
@@ -55,6 +55,23 @@ object JvmTest extends TestSuite {
         assertEq(r, ConfigResult.Success(None))(Eq.fromUniversalEquals, implicitly)
       }
 
+    }
+
+    "ofJavaProps" - {
+      val defaults = new Properties()
+      defaults.setProperty("fromDefault", "def")
+      defaults.setProperty("overridden", "old")
+
+      val props = new Properties(defaults)
+      props.setProperty("overridden", "new")
+      props.put("nonStringVal", Integer.valueOf(42))
+      props.put(Integer.valueOf(99), "nonStringKey")
+
+      val src = ConfigSource.point[Id]("props", ConfigStore.ofJavaProps[Id](props))
+      assertEq(ConfigDef.need[String]("fromDefault").run(src), ConfigResult.Success("def"))(Eq.fromUniversalEquals, implicitly)
+      assertEq(ConfigDef.need[String]("overridden").run(src), ConfigResult.Success("new"))(Eq.fromUniversalEquals, implicitly)
+      assertEq(ConfigDef.get[String]("nonStringVal").run(src), ConfigResult.Success(None))(Eq.fromUniversalEquals, implicitly)
+      assertEq(ConfigDef.get[String]("99").run(src), ConfigResult.Success(None))(Eq.fromUniversalEquals, implicitly)
     }
 
     "logbackXmlOnClasspath" - {

@@ -13,6 +13,7 @@
 
 * Catch overflow errors in `ConfigValueParser[FiniteDuration]`
 * Fix resource leak in `LogbackFunctions.readResource`
+* Safely read Java `Properties` in `Store.ofJavaProps`
 
 # 3.3.0
 
