@@ -17,6 +17,7 @@
 * Fallback to `toString` when Throwable.getMessage is null in ConfigSource errors
 * Fix GitHub repository name in build.sbt homepage and Scala.js source maps
 * Fix resource leak in `LogbackFunctions.readResource`
+* Handle JS null and undefined properly in `StoreJs.ofJsObject`
 * Safely read Java `Properties` in `Store.ofJavaProps`
 
 # 3.3.0
