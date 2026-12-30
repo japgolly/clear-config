@@ -128,15 +128,17 @@ trait StoreObject {
     apply(F.point(m))
   }
 
+  private[internals] def parseJavaProps(is: InputStream, close: Boolean = true): Map[Key, String] =
+    try {
+      val p = new Properties()
+      p.load(is)
+      propsToMap(p)
+    } finally
+      if (close)
+        is.close()
+
   final def ofJavaPropsFromInputStream[F[_]](is: InputStream, close: Boolean = true)(implicit F: Applicative[F]): Store[F] = {
-    lazy val m =
-      try {
-        val p = new Properties()
-        p.load(is)
-        propsToMap(p)
-      } finally
-        if (close)
-          is.close()
+    lazy val m = parseJavaProps(is, close)
     apply(F.point(m))
   }
 

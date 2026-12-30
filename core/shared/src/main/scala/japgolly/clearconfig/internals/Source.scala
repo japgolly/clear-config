@@ -63,25 +63,30 @@ final case class Source[F[_]](name: SourceName, prepare: F[Either[String, Store[
       prepare.flatMap {
 
         case Right(store) =>
-          store.all.flatMap { map =>
+          store.allValues.flatMap { map =>
             map.get(k) match {
 
-              case Some(value) =>
+              case Some(Some(value)) =>
                 val is = new ByteArrayInputStream(value.getBytes("UTF-8"))
-                val store2 = Platform.ConfigStore.ofJavaPropsFromInputStream[F](is, close = true)
-                for {
-                  map2 <- store2.all
-                } yield {
-                  val common = (map.keySet & map2.keySet).filter(k => map(k) != map2(k))
-                  if (common.nonEmpty) {
-                    val hdr = s"The following keys are defined at both the top-level and in ${k.value}: "
-                    val keys = common.iterator.map(_.value).toList.sorted
-                    Left(keys.mkString(hdr, ", ", "."))
-                  } else
-                    Right(Platform.ConfigStore[F](F.pure(map ++ map2 - k)))
+                Util.eitherTry(Platform.ConfigStore.parseJavaProps(is, close = true)) match {
+                  case Left(e) =>
+                    F.pure(Left(Util.errorMessage(e)))
+                  case Right(map2) =>
+                    val map2Opt: Map[Key, Option[String]] = map2.iterator.map { case (k2, v2) => k2 -> Some(v2) }.toMap
+                    val common = (map.keySet & map2Opt.keySet).filter(k2 => map(k2) != map2Opt(k2))
+                    if (common.nonEmpty) {
+                      val hdr = s"The following keys are defined at both the top-level and in ${k.value}: "
+                      val keys = common.iterator.map(_.value).toList.sorted
+                      F.pure(Left(keys.mkString(hdr, ", ", ".")))
+                    } else
+                      store.keyDeps.map { deps =>
+                        val merged = (map ++ map2Opt - k).iterator.map { case (k2, ov) => k2.value -> ov }.toMap
+                        val deps2  = (deps - k).iterator.map { case (k2, vs) => k2.value -> vs.map(_.value) }.toMap
+                        Right(Platform.ConfigStore.ofOptionMap[F](merged, deps2))
+                      }
                 }
 
-              case None =>
+              case Some(None) | None =>
                 F.pure(Right(store))
             }
           }

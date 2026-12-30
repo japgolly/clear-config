@@ -349,6 +349,41 @@ object ConfigTest extends TestSuite {
         val result = cfgDef.run(src).toEither
         assert(result == Left("Error preparing source [SourceName(a)]: The following keys are defined at both the top-level and in INLINE: x.1."))
       }
+
+      "malformed" - {
+        val src = ConfigSource.manual[Id]("a")("INLINE" -> "bad = \\uZZZZ").expandInlineProperties("INLINE")
+        ConfigDef.get[String]("bad").run(src) match {
+          case ConfigResult.PreparationFailure(name, err) =>
+            assertEq(name.value, "a")
+            assert(err.nonEmpty)
+          case other =>
+            fail(s"Expected PreparationFailure, got: $other")
+        }
+      }
+
+      "preservesExplicitNoneAndDeps" - {
+        val s1 = ConfigSource.point[Id]("a", ConfigStore.ofOptionMap[Id](
+          Map(
+            "cleared" -> None,
+            "base"    -> Some("v"),
+            "derived" -> Some("v-derived"),
+            "INLINE"  -> Some("extra = 42"),
+          ),
+          Map("derived" -> Set("base")),
+        )).expandInlineProperties("INLINE")
+        val s2 = ConfigSource.manual[Id]("b")("cleared" -> "from-b")
+        val cfgDef = (
+          ConfigDef.get[String]("cleared"),
+          ConfigDef.need[String]("derived"),
+          ConfigDef.need[Int]("extra"),
+        ).tupled
+        val ((cleared, derived, extra), report) = cfgDef.withReport.run(s1 > s2).getOrDie()
+        assertEq(cleared, None)
+        assertEq(derived, "v-derived")
+        assertEq(extra, 42)
+        assert(report.used.contains("base"))
+        assert(report.unused.contains("No data to report."))
+      }
     }
 
     "environment" - {
