@@ -368,6 +368,17 @@ If you use `Config#getBytes`, request a `ByteSize` instance:
 val configDef = ConfigDef.getOrParse[ByteSize]("file_size_limit", "100 MB")
 ```
 
+Note that ClearConfig's default `ConfigValuePreprocessor` strips `#` comments and trims whitespace from values.
+Since HOCON already parses quotes and strips `#`/`//` comments itself, quoted HOCON strings containing `" # "`
+(e.g. `msg = "foo # bar"`) will be truncated unless you override the implicit `ConfigValuePreprocessor`:
+
+```scala
+implicit val configValuePreprocessor: ConfigValuePreprocessor =
+  ConfigValuePreprocessor.id // or ConfigValuePreprocessor.trim
+
+val fooBar = configDef.run(Hocon.load[Id]()).getOrDie()
+```
+
 # Other Languages
 
 There is a Java version of this library here:
