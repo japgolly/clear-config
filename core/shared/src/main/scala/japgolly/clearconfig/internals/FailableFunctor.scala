@@ -14,7 +14,7 @@ trait FailableFunctor[F[_], A] {
   def ensure(test: A => Boolean, errorMsg: => String): F[A] =
     this.test(a => if (test(a)) None else Some(errorMsg))
 
-  def mapCatch[B](f: A => B, e: Throwable => String = _.toString): F[B] =
+  def mapCatch[B](f: A => B, e: Throwable => String = Util.errorMessage): F[B] =
     mapAttempt(a => Util.eitherTry(f(a)).leftMap(e))
 
   def mapOption[B](f: A => Option[B], errorMsg: => String = "Not a recognised value."): F[B] =

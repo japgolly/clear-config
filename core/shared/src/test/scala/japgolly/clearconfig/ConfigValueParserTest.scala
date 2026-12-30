@@ -85,6 +85,15 @@ object ConfigValueParserTest extends TestSuite {
         testBad[FiniteDuration]("500 years 1 ns", "cannot be expressed")
       }
 
+      "uuid" - {
+        val u = java.util.UUID.fromString("123e4567-e89b-12d3-a456-426614174000")
+        testOk("123e4567-e89b-12d3-a456-426614174000", u)
+        ConfigValueParser[java.util.UUID].parse("not-a-uuid") match {
+          case Left(e)  => assert(!e.contains("Exception"))
+          case Right(a) => fail(s"Expected error, got $a")
+        }
+      }
+
       "list" - {
         testOk("", List.empty[Int])
         testOk("[]", List.empty[Int])
