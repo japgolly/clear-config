@@ -1,4 +1,6 @@
-### 3.4.0
+# 3.4.0
+
+### Highlights
 
 * Added HOCON support (see README for usage)
 * Added an implicit `ConfigValueParser[List[A]]` to parse lists
@@ -7,7 +9,11 @@
 * Added an implicit `ConfigValueParser[Vector[A]]`
 * Added `ByteSize` to parse sizes in bytes (eg. "128 MB")
 
-### 3.3.0
+### Details
+
+* Fix resource leak in `LogbackFunctions.readResource`
+
+# 3.3.0
 
 * When calling `report.map{Used,Unused}`:
   * Added `filterKeysAndSource(f: (String, SourceName) => Boolean)`
@@ -16,12 +22,12 @@
   * Added `sources: SourceName*` to `filterKeysNot` to only filter-not keys for a given set of sources
   * Added `withoutKeys(keys: Set[String], sources: SourceName*)` to remove keys for a given set of sources, or all if none specified
 
-### 3.2.0
+# 3.2.0
 
 * [#133](https://github.com/japgolly/clear-config/issues/133) Add `ConfigDef.logbackXmlOnClasspath` (available on JVM only) that scans logback xml files for environment variables so that they can appear in a config report.
 * [#127](https://github.com/japgolly/clear-config/issues/127) Add `show(unused: Boolean): String` to config reports.
 
-### 3.1.0
+# 3.1.0
 
 * Add `ConfigDef.getOrParse{,OrThrow}`. They're the same as `getOrUse` except the default value is parsed instead of provided.
 * In `ConfigDef` instances...
@@ -31,14 +37,14 @@
 * Add implicit `ConfigValueParser[UUID]`
 * Upgrade dependencies
 
-### 3.0.0
+# 3.0.0
 
 * Set `versionScheme` to `"early-semver"`
 * Upgrade `microlibs` to 4.0.0
 * Update Scala.js to 1.7
 * Better clarify in reports where values are obfuscated. Instead of `<# hash #>`, obfuscated values are now displayed as `Obfuscated (hash)`
 
-### 2.0.0
+# 2.0.0
 
 * Scala 3 support
 * Upgrade Scala.JS from 0.6.33 to 1.6
@@ -55,7 +61,7 @@
   * `java.util.regex.Pattern`
   * `scala.util.matching.Regex`
 
-### 1.4.0
+# 1.4.0
 
 * Scala 2.13 support
 
@@ -66,11 +72,11 @@
   you add/remove/modify property keys.
 
 
-### 1.3.0
+# 1.3.0
 
 * Support users passing in null values (eg. you're configuring a Java library) without crashing
 * `ConfigValueParser` now just simply parses a `String` rather than an internal object with key and value
 
-### ≤1.2.2
+# ≤1.2.2
 
 * See git history

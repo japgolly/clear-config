@@ -38,7 +38,11 @@ trait LogbackFunctions {
 
   private def readResource(filename: String): Option[String] =
     Option(getClass.getResourceAsStream(filename)).map { is =>
-      scala.io.Source.fromInputStream(is, "UTF-8").mkString
+      val src = scala.io.Source.fromInputStream(is, "UTF-8")
+      try
+        src.mkString
+      finally
+        src.close()
     }
 
   /** Scans logback xml files for environment variables so that they can appear in a config report.
