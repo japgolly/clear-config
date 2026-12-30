@@ -707,6 +707,30 @@ object HoconTest extends TestSuite {
         }
       }
 
+      "cycleInLowerLayerDoesNotBlameHigherLayer" - {
+        val sources = layeredSources(
+          sysProps = Map("my.key" -> "from-sys"),
+          "application.conf" -> "my.key = from-app",
+          "reference.conf" ->
+            """
+              |a = ${b}
+              |b = ${a}
+            """.stripMargin,
+        )
+        val Seq(_, appSrc, refSrc) = sources.highToLowPri
+        assertSourceContents(appSrc)("my.key" -> "from-app")
+        assertSourceError(refSrc, "cycle")
+
+        val result = ConfigDef.need[String]("my.key").run(sources)
+        result match {
+          case ConfigResult.PreparationFailure(name, err) =>
+            assertEq(name.value, "reference.conf")
+            assertContains(err, "cycle")
+          case other =>
+            fail(s"Expected PreparationFailure, got: $other")
+        }
+      }
+
       "crossLayerTypeConflictDoesNotThrowEagerly" - {
         val sources = layeredSources(
           sysProps = Map.empty,

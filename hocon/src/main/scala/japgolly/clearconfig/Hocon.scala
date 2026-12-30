@@ -153,7 +153,8 @@ object Hocon {
                 else {
                   val lowerConfigs = layerCfg +: parsedLayers.drop(idx + 1).collect { case (_, Right(c)) => c }
                   val lowerMerged  = lowerConfigs.foldRight(ConfigFactory.empty())(_.withFallback(_))
-                  configToMap(lowerMerged.resolve(AllowUnresolved))
+                  try configToMap(lowerMerged.resolve(AllowUnresolved))
+                  catch { case NonFatal(_) => Map.empty }
                 }
 
               val layerMap: Map[String, Option[String]] =
