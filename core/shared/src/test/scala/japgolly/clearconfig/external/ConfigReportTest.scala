@@ -1,7 +1,7 @@
 package japgolly.clearconfig.external
 
 import cats.Id
-import cats.instances.string._
+import cats.instances.all._
 import cats.syntax.all._
 import japgolly.clearconfig.Helpers._
 import japgolly.microlibs.stdlib_ext.StdlibExt._
@@ -206,14 +206,13 @@ object ConfigReportTest extends TestSuite {
              !1 source:
              !  - S
              !
-             !Used keys (3):
-             !+---------+------+
-             !| Key     | S    |
-             !+---------+------+
-             !| both.1  | YAY  |
-             !| db.port |      |
-             !| db_port | 1234 |
-             !+---------+------+
+             !Used keys (2):
+             !+---------+----------------+
+             !| Key     | S              |
+             !+---------+----------------+
+             !| both.1  | YAY            |
+             !| db.port | [db_port] 1234 |
+             !+---------+----------------+
              !
              !Unused keys (1):
              !+--------+------+
@@ -240,14 +239,13 @@ object ConfigReportTest extends TestSuite {
              !  - S2
              !  - S3
              !
-             !Used keys (3):
-             !+---------+------+------+
-             !| Key     | S1   | S2   |
-             !+---------+------+------+
-             !| both.1  | YAY  |      |
-             !| db.port |      |      |
-             !| db_port | 1234 | 9875 |
-             !+---------+------+------+
+             !Used keys (2):
+             !+---------+----------------+----------------+
+             !| Key     | S1             | S2             |
+             !+---------+----------------+----------------+
+             !| both.1  | YAY            |                |
+             !| db.port | [db_port] 1234 | [db_port] 9875 |
+             !+---------+----------------+----------------+
              !
              !Unused keys (2):
              !+---------+------+------+
@@ -258,6 +256,137 @@ object ConfigReportTest extends TestSuite {
              !+---------+------+------+
              !
            """.stripMargin('!').trim)
+      }
+
+      "overridesAndDefault" - {
+        def propertyToEnv(k: ConfigKey): List[ConfigKey] =
+          k :: k.map(_.toUpperCase.replace('.', '_')) :: Nil
+
+        val env   = ConfigSource.manual[Id]("Env")("SERVER_PORT" -> "8089").mapKeyQueries(propertyToEnv)
+        val props = ConfigSource.manual[Id]("Props")("server.port" -> "8086")
+        val c     = ConfigDef.getOrUse[Int]("server.port", 8085)
+        val (port, r) = c.withReport.run(env > props).getOrDie()
+        assertEq(port, 8089)
+        assertMultiline(r.full,
+          """
+            |3 sources (highest to lowest priority):
+            |  - Env
+            |  - Props
+            |  - Default
+            |
+            |Used keys (1):
+            |+-------------+--------------------+-------+---------+
+            || Key         | Env                | Props | Default |
+            |+-------------+--------------------+-------+---------+
+            || server.port | [SERVER_PORT] 8089 | 8086  | 8085    |
+            |+-------------+--------------------+-------+---------+
+            |
+            |Unused keys (0):
+            |No data to report.
+          """.stripMargin.trim)
+      }
+
+      "distinctAliases" - {
+        val s1 = ConfigSource.manual[Id]("S1")("SERVER_PORT" -> "8089")
+          .mapKeyQueries(k => k :: k.map(_.toUpperCase.replace('.', '_')) :: Nil)
+        val s2 = ConfigSource.manual[Id]("S2")("server_port" -> "8087").treatKeyDotsAsUnderscores
+        val s3 = ConfigSource.manual[Id]("S3")("server.port" -> "8086")
+        val (port, r) = ConfigDef.need[Int]("server.port").withReport.run(s1 > s2 > s3).getOrDie()
+        assertEq(port, 8089)
+        assertMultiline(r.full,
+          """
+            |3 sources (highest to lowest priority):
+            |  - S1
+            |  - S2
+            |  - S3
+            |
+            |Used keys (1):
+            |+-------------+--------------------+--------------------+------+
+            || Key         | S1                 | S2                 | S3   |
+            |+-------------+--------------------+--------------------+------+
+            || server.port | [SERVER_PORT] 8089 | [server_port] 8087 | 8086 |
+            |+-------------+--------------------+--------------------+------+
+            |
+            |Unused keys (0):
+            |No data to report.
+          """.stripMargin.trim)
+      }
+
+      "secret" - {
+        val s1 = ConfigSource.manual[Id]("Env")("DB_TOKEN" -> "super-secret")
+          .mapKeyQueries(k => k :: k.map(_.toUpperCase.replace('.', '_')) :: Nil)
+        val s2 = ConfigSource.manual[Id]("Props")("db.token" -> "fallback-secret")
+        val (tok, r) = ConfigDef.need[String]("db.token").secret.withReport.run(s1 > s2).getOrDie()
+        assertEq(tok, "super-secret")
+        assert(!r.full.contains("super-secret"))
+        assert(!r.full.contains("fallback-secret"))
+        assert(r.used.contains("[DB_TOKEN] Obfuscated ("))
+        assert(r.unused.contains("No data to report."))
+      }
+
+      "explicitNone" - {
+        val s1 = ConfigSource.manualOptions[Id]("S1")("Server.Port" -> None).caseInsensitive
+        val s2 = ConfigSource.manual[Id]("S2")("server.port" -> "8086")
+        val (port, r) = ConfigDef.getOrUse[Int]("server.port", 8085).withReport.run(s1 > s2).getOrDie()
+        assertEq(port, 8085)
+        assertMultiline(r.full,
+          """
+            |3 sources (highest to lowest priority):
+            |  - S1
+            |  - S2
+            |  - Default
+            |
+            |Used keys (1):
+            |+-------------+--------------------+------+---------+
+            || Key         | S1                 | S2   | Default |
+            |+-------------+--------------------+------+---------+
+            || server.port | [Server.Port] null | 8086 | 8085    |
+            |+-------------+--------------------+------+---------+
+            |
+            |Unused keys (0):
+            |No data to report.
+          """.stripMargin.trim)
+      }
+
+      "filterKeys" - {
+        val env = ConfigSource.manual[Id]("Env")("SERVER_PORT" -> "8089", "OTHER_KEY" -> "x")
+          .mapKeyQueries(k => k :: k.map(_.toUpperCase.replace('.', '_')) :: Nil)
+        val c = (ConfigDef.need[Int]("server.port"), ConfigDef.need[String]("other.key")).tupled
+        val (_, r) = c.withReport.run(env).getOrDie()
+        assertMultiline(r.mapUsed(_.filterKeys(_.startsWith("server."))).used,
+          """
+            |Used keys (1):
+            |+-------------+--------------------+
+            || Key         | Env                |
+            |+-------------+--------------------+
+            || server.port | [SERVER_PORT] 8089 |
+            |+-------------+--------------------+
+          """.stripMargin.trim)
+      }
+
+      "keyDepsWithCaseInsensitive" - {
+        val s = ConfigSource.point[Id]("S", ConfigStore.ofOptionMap[Id](
+          Map("Base" -> Some("v"), "Derived" -> Some("v-derived")),
+          Map("Derived" -> Set("Base")),
+        )).caseInsensitive
+        val (v, r) = ConfigDef.need[String]("derived").withReport.run(s).getOrDie()
+        assertEq(v, "v-derived")
+        assertMultiline(r.full,
+          """
+            |1 source:
+            |  - S
+            |
+            |Used keys (2):
+            |+---------+---------------------+
+            || Key     | S                   |
+            |+---------+---------------------+
+            || Base    | v                   |
+            || derived | [Derived] v-derived |
+            |+---------+---------------------+
+            |
+            |Unused keys (0):
+            |No data to report.
+          """.stripMargin.trim)
       }
     }
 
@@ -455,13 +584,12 @@ object ConfigReportTest extends TestSuite {
           |1 source:
           |  - S
           |
-          |Used keys (2):
-          |+-----+---+
-          || Key | S |
-          |+-----+---+
-          || Ab  | @ |
-          || ab  |   |
-          |+-----+---+
+          |Used keys (1):
+          |+-----+--------+
+          || Key | S      |
+          |+-----+--------+
+          || ab  | [Ab] @ |
+          |+-----+--------+
           |
           |Unused keys (2):
           |+-----+----+
