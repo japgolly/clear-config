@@ -39,20 +39,13 @@ private[internals] object ReportCreation {
       s.queryCache
         .toVector
         .traverse { case (k, vof) =>
-          vof.highToLowPri.map(_.flatMap(sv =>
-            sv.value match {
-              case Lookup.Found(k2, _) if k2 != k =>
-                Vector((k2, sv.source, sv.value), (k, sv.source, Lookup.NotFound))
-              case Lookup.ExplicitNone(k2) if k2 != k =>
-                Vector((k2, sv.source, sv.value), (k, sv.source, Lookup.NotFound))
-              case _ =>
-                Vector((k, sv.source, sv.value))
+          vof.highToLowPri.map(svs =>
+            k -> svs.foldLeft(Map.empty[SourceName, Lookup]) { (m, sv) =>
+              if (m.contains(sv.source)) m else m.updated(sv.source, sv.value)
             }
-          ))
+          )
         }
-        .map(_.iterator
-          .flatMap(_.map { case (k, s, v) => emptyM.updated(k, Map(s -> v)) })
-          .foldLeft(emptyM)(_ |+| _))
+        .map(_.toMap)
 
     for (ap <- defaultProps) {
       srcs :+= sourceName
@@ -93,17 +86,30 @@ private[internals] object ReportCreation {
 
     val fReport: F[Report] =
       F.map3(fUsed, fProbablyUnused, fAllDeps) { (used0, probablyUnused, allDeps) =>
+        val usedActual: Map[Key, Set[SourceName]] =
+          used0.foldLeft(Map.empty[Key, Set[SourceName]]) { case (acc, (k, usedValues)) =>
+            usedValues.foldLeft(acc) { case (acc2, (src, lookup)) =>
+              val actualKey = lookup match {
+                case Lookup.Found(k2, _)     => k2
+                case Lookup.ExplicitNone(k2) => k2
+                case _                       => k
+              }
+              acc2.initAndModifyValue(actualKey, Set.empty, _ + src)
+            }
+          }
+
         val unused0: M =
-          used0.foldLeft(probablyUnused) { case (m, (k, usedValues)) =>
-            m.modifyValueOption(k, _.map(_.iterator.filter(kv => !usedValues.contains(kv._1)).toMap).filter(_.nonEmpty))
+          usedActual.foldLeft(probablyUnused) { case (m, (k, usedSrcs)) =>
+            m.modifyValueOption(k, _.map(_.iterator.filter(kv => !usedSrcs.contains(kv._1)).toMap).filter(_.nonEmpty))
           }
 
         val (used, unused): (M, M) =
           if (allDeps.isEmpty)
             (used0, unused0)
           else {
-            var visited = used0.keySet
-            var queue   = used0.keySet.toList
+            val initialKeys = used0.keySet ++ usedActual.keySet
+            var visited     = initialKeys
+            var queue       = initialKeys.toList
             while (queue.nonEmpty) {
               val k = queue.head
               queue = queue.tail
@@ -114,7 +120,7 @@ private[internals] object ReportCreation {
                 }
               }
             }
-            val promotedKeys = visited -- used0.keySet
+            val promotedKeys = visited -- initialKeys
             if (promotedKeys.isEmpty)
               (used0, unused0)
             else {

@@ -17,6 +17,7 @@
   * `java.nio.file.Path` (JVM only)
 * Added `ByteSize` to parse sizes in bytes (eg. "128 MB")
 * Ignore XML comments and local properties in Logback XML config scanning
+* Keep name-adjusted keys on the same report row with `[matchedKey]` annotation ([#153](https://github.com/japgolly/clear-config/issues/153))
 
 ### Details
 

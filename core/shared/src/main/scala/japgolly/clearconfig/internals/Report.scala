@@ -176,8 +176,11 @@ object Report {
             .sortBy(_._1.value)
             .map { case (k, vs) =>
               k.value +: sources.map(s => vs.getOrElse(s, Lookup.NotFound) match {
-                case Lookup.Found(_, v)         => vd.fmt(c, s, k, v)
-                case Lookup.ExplicitNone(_)     => "null"
+                case Lookup.Found(k2, v) =>
+                  val fv = vd.fmt(c, s, k, v)
+                  if (k2 == k) fv else s"[${k2.value}] $fv"
+                case Lookup.ExplicitNone(k2) =>
+                  if (k2 == k) "null" else s"[${k2.value}] null"
                 case Lookup.NotFound            => ""
                 case Lookup.Error(err, None)    => fmtError(err)
                 case Lookup.Error(err, Some(v)) => s"${vd.fmt(c, s, k, v)} ${fmtError(err)}"
