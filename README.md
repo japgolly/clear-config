@@ -347,8 +347,8 @@ Before:
 ```scala
 import com.typesafe.config.ConfigFactory
 
-Config conf = ConfigFactory.load();
-int fooBar = conf.getInt("foo.bar");
+val conf = ConfigFactory.load()
+val fooBar = conf.getInt("foo.bar")
 ```
 
 After:
