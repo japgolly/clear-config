@@ -63,32 +63,35 @@ final case class Source[F[_]](name: SourceName, prepare: F[Either[String, Store[
       prepare.flatMap {
 
         case Right(store) =>
-          store.allValues.flatMap { map =>
-            map.get(k) match {
+          store(k).flatMap {
 
-              case Some(Some(value)) =>
-                val is = new ByteArrayInputStream(value.getBytes("UTF-8"))
-                Util.eitherTry(Platform.ConfigStore.parseJavaProps(is, close = true)) match {
-                  case Left(e) =>
-                    F.pure(Left(Util.errorMessage(e)))
-                  case Right(map2) =>
+            case Lookup.Found(actualKey, value) =>
+              val is = new ByteArrayInputStream(value.getBytes("UTF-8"))
+              Util.eitherTry(Platform.ConfigStore.parseJavaProps(is, close = true)) match {
+                case Left(e) =>
+                  F.pure(Left(Util.errorMessage(e)))
+                case Right(map2) =>
+                  store.allValues.flatMap { map =>
                     val map2Opt: Map[Key, Option[String]] = map2.iterator.map { case (k2, v2) => k2 -> Some(v2) }.toMap
                     val common = (map.keySet & map2Opt.keySet).filter(k2 => map(k2) != map2Opt(k2))
                     if (common.nonEmpty) {
-                      val hdr = s"The following keys are defined at both the top-level and in ${k.value}: "
+                      val hdr = s"The following keys are defined at both the top-level and in ${actualKey.value}: "
                       val keys = common.iterator.map(_.value).toList.sorted
                       F.pure(Left(keys.mkString(hdr, ", ", ".")))
                     } else
                       store.keyDeps.map { deps =>
-                        val merged = (map ++ map2Opt - k).iterator.map { case (k2, ov) => k2.value -> ov }.toMap
-                        val deps2  = (deps - k).iterator.map { case (k2, vs) => k2.value -> vs.map(_.value) }.toMap
-                        Right(Platform.ConfigStore.ofOptionMap[F](merged, deps2))
+                        val merged = map ++ map2Opt - actualKey
+                        val deps2  = deps - actualKey
+                        Right(store.withOptionMap(merged, deps2))
                       }
-                }
+                  }
+              }
 
-              case Some(None) | None =>
-                F.pure(Right(store))
-            }
+            case Lookup.Error(desc, _) =>
+              F.pure(Left(desc))
+
+            case Lookup.NotFound | _: Lookup.ExplicitNone =>
+              F.pure(Right(store))
           }
 
         case e@ Left(_) =>

@@ -384,6 +384,49 @@ object ConfigTest extends TestSuite {
         assert(report.used.contains("base"))
         assert(report.unused.contains("No data to report."))
       }
+
+      "afterCaseInsensitive" - {
+        val src = ConfigSource.manual[Id]("a")(
+          "Top"    -> "1",
+          "inline" -> "Extra = 2",
+        ).caseInsensitive.expandInlineProperties("INLINE")
+        val cfgDef = (
+          ConfigDef.need[Int]("top"),
+          ConfigDef.need[Int]("extra"),
+        ).tupled.withReport
+        val ((top, extra), report) = cfgDef.run(src).getOrDie()
+        assertEq(top, 1)
+        assertEq(extra, 2)
+        assert(!report.full.contains("inline"))
+        assert(report.unused.contains("No data to report."))
+      }
+
+      "afterTreatKeyDotsAsUnderscores" - {
+        val src = ConfigSource.manual[Id]("a")(
+          "a_b"       -> "1",
+          "my_inline" -> "c_d = 2",
+        ).treatKeyDotsAsUnderscores.expandInlineProperties("my.inline")
+        val cfgDef = (
+          ConfigDef.need[Int]("a.b"),
+          ConfigDef.need[Int]("c.d"),
+        ).tupled.withReport
+        val ((ab, cd), report) = cfgDef.run(src).getOrDie()
+        assertEq(ab, 1)
+        assertEq(cd, 2)
+        assert(!report.full.contains("my_inline"))
+        assert(report.unused.contains("No data to report."))
+      }
+
+      "ambiguousInlineKey" - {
+        val src = ConfigSource.manual[Id]("a")(
+          "inline" -> "x = 1",
+          "INLINE" -> "y = 2",
+        ).caseInsensitive.expandInlineProperties("inline")
+        assertEq(
+          ConfigDef.get[Int]("x").run(src),
+          ConfigResult.PreparationFailure(src.name, "Ambiguous key: matches INLINE, inline."),
+        )
+      }
     }
 
     "caseInsensitive" - {

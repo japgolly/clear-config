@@ -74,6 +74,20 @@ final class Store[F[_]](val allValues: F[Map[Key, Option[String]]],
                    keyDeps: F[Map[Key, Set[Key]]] = self.keyDeps): Store[F] =
     new Store(allValues, lookup, queryMap, keyNorm, keyDeps)
 
+  private[internals] def withOptionMap(
+    newValues: Map[Key, Option[String]],
+    newDeps: Map[Key, Set[Key]],
+  ): Store[F] =
+    copy(
+      allValues = F.pure(newValues),
+      lookup    = k => F.pure(newValues.get(k) match {
+        case Some(Some(v)) => Lookup.Found(k, v)
+        case Some(None)    => Lookup.ExplicitNone(k)
+        case None          => Lookup.NotFound
+      }),
+      keyDeps   = F.pure(newDeps),
+    )
+
   /** Expands each key query into multiple, and chooses the first that returns a result. */
   def mapKeyQueries(f: Key => List[Key]): Store[F] =
     copy(queryMap = queryMap(_).flatMap(f))
