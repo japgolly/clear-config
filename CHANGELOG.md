@@ -31,6 +31,7 @@
 * Handle JS null and undefined properly in `StoreJs.ofJsObject`
 * Move JVM-only ValueParsers (`URL`, `File`, `InetAddress`) out of `shared` into `core/jvm`
 * Preserve key query/normalisation modifiers in `Source#expandInlineProperties`
+* Rename `valueDisplay0` to `valueDisplay` in reports and report settings
 * Safely read Java `Properties` in `Store.ofJavaProps`
 
 # 3.3.0

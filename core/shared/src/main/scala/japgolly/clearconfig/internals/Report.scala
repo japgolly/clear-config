@@ -195,7 +195,7 @@ object Report {
   final case class Settings(prepareUsed   : SubReport => SubReport,
                             prepareUnused : SubReport => SubReport,
                             colours       : Colours,
-                            valueDisplay0 : ValueDisplay,
+                            valueDisplay  : ValueDisplay,
                             maxValueLen   : Option[Int],
                             showSourceList: Boolean,
                             usedHeader    : String,
@@ -224,7 +224,7 @@ object Report {
       settings.prepareUsed(SubReport(Table(used))),
       settings.prepareUnused(SubReport(Table(unused))),
       settings.colours,
-      settings.valueDisplay0,
+      settings.valueDisplay,
       settings.maxValueLen,
       settings.showSourceList,
       settings.usedHeader,
@@ -239,7 +239,7 @@ final case class Report(sourcesHighToLowPri: Vector[SourceName],
                         usedReport         : SubReport,
                         unusedReport       : SubReport,
                         colours            : Colours,
-                        valueDisplay0      : ValueDisplay,
+                        valueDisplay       : ValueDisplay,
                         maxValueLen        : Option[Int],
                         showSourceList     : Boolean,
                         usedHeader         : String,
@@ -247,14 +247,14 @@ final case class Report(sourcesHighToLowPri: Vector[SourceName],
 
   override def toString = "ConfigReport"
 
-  def valueDisplay: ValueDisplay =
-    maxValueLen.fold(valueDisplay0)(ValueDisplay.limitWidth(_) + valueDisplay0)
+  def finalValueDisplay: ValueDisplay =
+    maxValueLen.fold(valueDisplay)(ValueDisplay.limitWidth(_) + valueDisplay)
 
   override def map(f: Table => Table) =
     copy(usedReport = usedReport.map(f), unusedReport = unusedReport.map(f))
 
   private def subReport(showHeader: Boolean, header: String, sr: SubReport): String = {
-    val r = sr.report(sourcesHighToLowPri, colours, valueDisplay)
+    val r = sr.report(sourcesHighToLowPri, colours, finalValueDisplay)
     if (showHeader) s"$header (${sr.size}):\n$r" else r
   }
 
@@ -288,7 +288,7 @@ final case class Report(sourcesHighToLowPri: Vector[SourceName],
     copy(unusedReport = f(unusedReport))
 
   def withValueDisplay(f: ValueDisplay => ValueDisplay): Report =
-    copy(valueDisplay0 = f(valueDisplay0))
+    copy(valueDisplay = f(valueDisplay))
 
   def withMaxValueLength(i: Int): Report =
     copy(maxValueLen = Some(i))
