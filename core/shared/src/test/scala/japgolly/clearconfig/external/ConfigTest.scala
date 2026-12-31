@@ -347,7 +347,7 @@ object ConfigTest extends TestSuite {
         val cfgDef = ConfigDef.need[String]("x.1")
 
         val result = cfgDef.run(src).toEither
-        assert(result == Left("Error preparing source [SourceName(a)]: The following keys are defined at both the top-level and in INLINE: x.1."))
+        assert(result == Left("Error preparing source [a]: The following keys are defined at both the top-level and in INLINE: x.1."))
       }
 
       "malformed" - {
