@@ -365,22 +365,24 @@ val fooBar = configDef.run(Hocon.load[Id]()).getOrDie()
 And in the report you can expect to see something like this:
 
 ```txt
-+-------------------------+----------+-----------------------+--------------------------------------+
-| Key                     | System   | application.conf      | reference.conf                       |
-+-------------------------+----------+-----------------------+--------------------------------------+
-| base.dir                | /srv/app |                       | /var/app                             |
-| dc.east.cluster-size    |          | 6                     |                                      |
-| dc.east.name            |          | east                  |                                      |
-| dc.generic.cluster-size |          |                       | 6                                    |
-| env.name                | staging  |                       | dev                                  |
-| from.ref                |          | base-extended         |                                      |
-| items                   |          | [a, b, c, d]          | [a, b]                               |
-| log.dir                 |          | /srv/app/logs/staging |                                      |
-| my.host                 |          | prod.example.com      | localhost                            |
-| my.url                  |          |                       | http://prod.example.com:8080/staging |
-| ref.only                |          |                       | base                                 |
-| self.concat             |          | hello world           |                                      |
-+-------------------------+----------+-----------------------+--------------------------------------+
++-------------------------+----------+-----------------------+----------------+
+| Key                     | System   | application.conf      | reference.conf |
++-------------------------+----------+-----------------------+----------------+
+| base.dir                | /srv/app |                       | /var/app       |
+| config.file             |          |                       |                |
+| config.resource         |          |                       |                |
+| config.url              |          |                       |                |
+| dc.east.cluster-size    |          | 6                     |                |
+| dc.east.name            |          | east                  |                |
+| dc.generic.cluster-size |          |                       | 6              |
+| env.name                | staging  |                       | dev            |
+| from.ref                |          | base-extended         |                |
+| items                   |          | [a, b, c, d]          | [a, b]         |
+| log.dir                 |          | /srv/app/logs/staging |                |
+| my.host                 |          | prod.example.com      | localhost      |
+| ref.only                |          |                       | base           |
+| self.concat             |          | hello world           |                |
++-------------------------+----------+-----------------------+----------------+
 ```
 
 If you use `Config#getBytes`, request a `ByteSize` instance:
