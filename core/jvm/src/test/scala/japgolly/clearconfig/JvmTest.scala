@@ -3,8 +3,9 @@ package japgolly.clearconfig
 import cats.{Eq, Id}
 import japgolly.microlibs.testutil.TestUtil._
 import java.io.File
-import java.nio.file.Files
-import java.util.UUID
+import java.net.{InetAddress, URL}
+import java.nio.file.{Files, Path, Paths}
+import java.util.{Properties, UUID}
 import utest._
 
 object JvmTest extends TestSuite {
@@ -32,7 +33,7 @@ object JvmTest extends TestSuite {
     }
 
     "propFileOnFS" - {
-      val tmpFile = new File(s"/tmp/config-test-${UUID.randomUUID()}.props")
+      val tmpFile = new File(System.getProperty("java.io.tmpdir"), s"config-test-${UUID.randomUUID()}.props")
       tmpFile.deleteOnExit()
 
       "found" - {
@@ -55,6 +56,23 @@ object JvmTest extends TestSuite {
         assertEq(r, ConfigResult.Success(None))(Eq.fromUniversalEquals, implicitly)
       }
 
+    }
+
+    "ofJavaProps" - {
+      val defaults = new Properties()
+      defaults.setProperty("fromDefault", "def")
+      defaults.setProperty("overridden", "old")
+
+      val props = new Properties(defaults)
+      props.setProperty("overridden", "new")
+      props.put("nonStringVal", Integer.valueOf(42))
+      props.put(Integer.valueOf(99), "nonStringKey")
+
+      val src = ConfigSource.point[Id]("props", ConfigStore.ofJavaProps[Id](props))
+      assertEq(ConfigDef.need[String]("fromDefault").run(src), ConfigResult.Success("def"))(Eq.fromUniversalEquals, implicitly)
+      assertEq(ConfigDef.need[String]("overridden").run(src), ConfigResult.Success("new"))(Eq.fromUniversalEquals, implicitly)
+      assertEq(ConfigDef.get[String]("nonStringVal").run(src), ConfigResult.Success(None))(Eq.fromUniversalEquals, implicitly)
+      assertEq(ConfigDef.get[String]("99").run(src), ConfigResult.Success(None))(Eq.fromUniversalEquals, implicitly)
     }
 
     "logbackXmlOnClasspath" - {
@@ -82,6 +100,60 @@ object JvmTest extends TestSuite {
                       |No data to report.
                       |""".stripMargin
       assertMultiline(actual.trim, expect.trim)
+    }
+
+    "jvmValueParsers" - {
+      "url" - {
+        assertEq(ConfigValueParser[URL].parse("http://example.com"), Right(new URL("http://example.com")))(Eq.fromUniversalEquals, implicitly)
+        assert(ConfigValueParser[URL].parse("not a url").isLeft)
+      }
+
+      "file" - {
+        assertEq(ConfigValueParser[File].parse("/tmp/foo.txt"), Right(new File("/tmp/foo.txt")))(Eq.fromUniversalEquals, implicitly)
+      }
+
+      "path" - {
+        assertEq(ConfigValueParser[Path].parse("/tmp/foo.txt"), Right(Paths.get("/tmp/foo.txt")))(Eq.fromUniversalEquals, implicitly)
+        assert(ConfigValueParser[Path].parse("bad\u0000path").isLeft)
+      }
+
+      "inetAddress" - {
+        assertEq(ConfigValueParser[InetAddress].parse("127.0.0.1"), Right(InetAddress.getByName("127.0.0.1")))(Eq.fromUniversalEquals, implicitly)
+      }
+    }
+
+    "logbackXmlCommentsAndLocalProps" - {
+      val xml =
+        """|<configuration>
+           |  <!--
+           |    <logger name="old" level="${COMMENTED_OUT_VAR}" />
+           |  -->
+           |  <property name="LOG_DIR" value="${BASE_DIR:-/var/log}/app" />
+           |  <variable name="FILE_EXT" value="log" />
+           |  <file>${LOG_DIR}/app.${FILE_EXT}</file>
+           |  <logger name="multi" level="${MULTI_VAR:-a
+           |b}" />
+           |</configuration>
+           |""".stripMargin
+      val report = ConfigDef.logbackXmlContent(xml).withReport.run(ConfigSource.empty[Id]("Env")).getOrDie()._2
+      assertMultiline(
+        report.full,
+        """|2 sources (highest to lowest priority):
+           |  - Env
+           |  - Default
+           |
+           |Used keys (2):
+           |+-----------+----------+
+           || Key       | Default  |
+           |+-----------+----------+
+           || BASE_DIR  | /var/log |
+           || MULTI_VAR | a\nb     |
+           |+-----------+----------+
+           |
+           |Unused keys (0):
+           |No data to report.
+           |""".stripMargin.trim
+      )
     }
 
   }

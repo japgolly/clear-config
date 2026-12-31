@@ -1,9 +1,10 @@
 package japgolly.clearconfig.internals
 
 import cats.{Alternative, Monad}
+import cats.data._
+import cats.kernel.Order
 import japgolly.microlibs.stdlib_ext._
-import java.io.File
-import java.net.{InetAddress, URI, URL}
+import java.net.URI
 import java.time._
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -80,7 +81,7 @@ object ValueParser {
   private val RegexTrue = Pattern.compile("^(?:t(?:rue)?|y(?:es)?|1|on|enabled?)$", Pattern.CASE_INSENSITIVE)
   private val RegexFalse = Pattern.compile("^(?:f(?:alse)?|n(?:o)?|0|off|disabled?)$", Pattern.CASE_INSENSITIVE)
 
-  trait Implicits {
+  trait Implicits extends ValueParserPlatformImplicits {
 
     implicit def configValueParserString: ValueParser[String] =
       id
@@ -90,6 +91,9 @@ object ValueParser {
         case ParseDouble(d) => Right(d)
         case _ => Left("Double expected.")
       })
+
+    implicit def configValueParserFloat: ValueParser[Float] =
+      id.mapOption(_.toFloatOption, "Float expected.")
 
     implicit def configValueParserInt: ValueParser[Int] =
       apply(_ match {
@@ -102,6 +106,12 @@ object ValueParser {
         case ParseLong(l) => Right(l)
         case _ => Left("Long expected.")
       })
+
+    implicit def configValueParserBigInt: ValueParser[BigInt] =
+      id.mapCatch(BigInt(_), _ => "BigInt expected.")
+
+    implicit def configValueParserBigDecimal: ValueParser[BigDecimal] =
+      id.mapCatch(BigDecimal(_), _ => "BigDecimal expected.")
 
     implicit def configValueParserBoolean: ValueParser[Boolean] =
       apply(s =>
@@ -161,26 +171,17 @@ object ValueParser {
           }
         }
       }
-      d.map(toScala)
+      d.mapCatch(toScala)
     }
 
     implicit def configValueParserURI: ValueParser[URI] =
       id.mapCatch(new URI(_))
-
-    implicit def configValueParserURL: ValueParser[URL] =
-      id.mapCatch(new URL(_))
-
-    implicit def configValueParserFile: ValueParser[File] =
-      id.mapCatch(new File(_))
 
     implicit def configValueParserRegex: ValueParser[Regex] =
       id.mapCatch(_.r)
 
     implicit def configValueParserPattern: ValueParser[Pattern] =
       configValueParserRegex.map(_.pattern)
-
-    implicit def configValueParserInetAddress: ValueParser[InetAddress] =
-      id.mapCatch(InetAddress.getByName)
 
     implicit def configValueParserUUID: ValueParser[UUID] =
       id.mapCatch(UUID.fromString)
@@ -213,6 +214,20 @@ object ValueParser {
 
     implicit def configValueParserVector[A](implicit A: ValueParser[A]): ValueParser[Vector[A]] =
       configValueParserList[A].map(_.toVector)
+
+    implicit def configValueParserCatsNonEmptyList[A](implicit A: ValueParser[List[A]]): ValueParser[NonEmptyList[A]] =
+      A.mapAttempt { list =>
+        if (list.isEmpty)
+          Left("At least one element required.")
+        else
+          Right(NonEmptyList.fromListUnsafe(list))
+      }
+
+    implicit def configValueParserCatsNonEmptySet[A](implicit A: ValueParser[NonEmptyList[A]], O: Order[A]): ValueParser[NonEmptySet[A]] =
+      A.map(_.toNes)
+
+    implicit def configValueParserCatsNonEmptyVector[A](implicit A: ValueParser[NonEmptyList[A]]): ValueParser[NonEmptyVector[A]] =
+      A.map(_.toNev)
   }
 
 }

@@ -365,7 +365,7 @@ val fooBar = configDef.run(Hocon.load[Id]()).getOrDie()
 If you use `Config#getBytes`, request a `ByteSize` instance:
 
 ```scala
-val configDef = ConfigDef.getOrParse[ByteSize]("file_size_limit", "100 MB")
+val configDef = ConfigDef.getOrParseOrThrow[ByteSize]("file_size_limit", "100 MB")
 ```
 
 Note that ClearConfig's default `ConfigValuePreprocessor` strips `#` comments and trims whitespace from values.

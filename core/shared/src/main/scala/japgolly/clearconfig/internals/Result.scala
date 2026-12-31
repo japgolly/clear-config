@@ -17,7 +17,7 @@ object Result {
   }
 
   final case class PreparationFailure(sourceName: SourceName, error: String) extends Result[Nothing] {
-    def errorMsg: String = s"Error preparing source [$sourceName]: $error"
+    def errorMsg: String = s"Error preparing source [${sourceName.value}]: $error"
     override def toEither = Left(errorMsg)
   }
 

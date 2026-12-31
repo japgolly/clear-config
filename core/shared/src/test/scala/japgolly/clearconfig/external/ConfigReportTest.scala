@@ -474,13 +474,13 @@ object ConfigReportTest extends TestSuite {
     }
 
     "explicitNone" - {
-      val s1 = ConfigSource.point[Id]("S1", ConfigStore.ofOptionMap[Id](Map(
+      val s1 = ConfigSource.manualOptions[Id]("S1")(
         "cleared"        -> None,
         "clearedDefault" -> None,
         "clearedOpt"     -> None,
         "unusedNull"     -> None,
         "kept"           -> Some("from-s1"),
-      )))
+      )
       val s2 = ConfigSource.manual[Id]("S2")(
         "cleared"        -> "from-s2",
         "clearedDefault" -> "from-s2-2",

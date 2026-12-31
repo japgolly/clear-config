@@ -9,7 +9,7 @@ import Lib._
 
 object ClearConfig {
 
-  private val ghProject = "clearconfig"
+  private val ghProject = "clear-config"
 
   private val publicationSettings =
     Lib.publicationSettings(ghProject)

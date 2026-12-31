@@ -1,5 +1,7 @@
 package japgolly.clearconfig.internals
 
+import scala.util.control.NonFatal
+
 private[internals] object Util {
 
   def fmtList(one: String, other: String, items: Vector[String]): String = {
@@ -15,6 +17,9 @@ private[internals] object Util {
     try
       Right(a)
     catch {
-      case t: Throwable => Left(t)
+      case NonFatal(t) => Left(t)
     }
+
+  def errorMessage(t: Throwable): String =
+    Option(t.getMessage).getOrElse(t.toString)
 }

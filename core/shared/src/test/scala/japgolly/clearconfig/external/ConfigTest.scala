@@ -347,7 +347,117 @@ object ConfigTest extends TestSuite {
         val cfgDef = ConfigDef.need[String]("x.1")
 
         val result = cfgDef.run(src).toEither
-        assert(result == Left("Error preparing source [SourceName(a)]: The following keys are defined at both the top-level and in INLINE: x.1."))
+        assert(result == Left("Error preparing source [a]: The following keys are defined at both the top-level and in INLINE: x.1."))
+      }
+
+      "malformed" - {
+        val src = ConfigSource.manual[Id]("a")("INLINE" -> "bad = \\uZZZZ").expandInlineProperties("INLINE")
+        ConfigDef.get[String]("bad").run(src) match {
+          case ConfigResult.PreparationFailure(name, err) =>
+            assertEq(name.value, "a")
+            assert(err.nonEmpty)
+          case other =>
+            fail(s"Expected PreparationFailure, got: $other")
+        }
+      }
+
+      "preservesExplicitNoneAndDeps" - {
+        val s1 = ConfigSource.point[Id]("a", ConfigStore.ofOptionMap[Id](
+          Map(
+            "cleared" -> None,
+            "base"    -> Some("v"),
+            "derived" -> Some("v-derived"),
+            "INLINE"  -> Some("extra = 42"),
+          ),
+          Map("derived" -> Set("base")),
+        )).expandInlineProperties("INLINE")
+        val s2 = ConfigSource.manual[Id]("b")("cleared" -> "from-b")
+        val cfgDef = (
+          ConfigDef.get[String]("cleared"),
+          ConfigDef.need[String]("derived"),
+          ConfigDef.need[Int]("extra"),
+        ).tupled
+        val ((cleared, derived, extra), report) = cfgDef.withReport.run(s1 > s2).getOrDie()
+        assertEq(cleared, None)
+        assertEq(derived, "v-derived")
+        assertEq(extra, 42)
+        assert(report.used.contains("base"))
+        assert(report.unused.contains("No data to report."))
+      }
+
+      "afterCaseInsensitive" - {
+        val src = ConfigSource.manual[Id]("a")(
+          "Top"    -> "1",
+          "inline" -> "Extra = 2",
+        ).caseInsensitive.expandInlineProperties("INLINE")
+        val cfgDef = (
+          ConfigDef.need[Int]("top"),
+          ConfigDef.need[Int]("extra"),
+        ).tupled.withReport
+        val ((top, extra), report) = cfgDef.run(src).getOrDie()
+        assertEq(top, 1)
+        assertEq(extra, 2)
+        assert(!report.full.contains("inline"))
+        assert(report.unused.contains("No data to report."))
+      }
+
+      "afterTreatKeyDotsAsUnderscores" - {
+        val src = ConfigSource.manual[Id]("a")(
+          "a_b"       -> "1",
+          "my_inline" -> "c_d = 2",
+        ).treatKeyDotsAsUnderscores.expandInlineProperties("my.inline")
+        val cfgDef = (
+          ConfigDef.need[Int]("a.b"),
+          ConfigDef.need[Int]("c.d"),
+        ).tupled.withReport
+        val ((ab, cd), report) = cfgDef.run(src).getOrDie()
+        assertEq(ab, 1)
+        assertEq(cd, 2)
+        assert(!report.full.contains("my_inline"))
+        assert(report.unused.contains("No data to report."))
+      }
+
+      "ambiguousInlineKey" - {
+        val src = ConfigSource.manual[Id]("a")(
+          "inline" -> "x = 1",
+          "INLINE" -> "y = 2",
+        ).caseInsensitive.expandInlineProperties("inline")
+        assertEq(
+          ConfigDef.get[Int]("x").run(src),
+          ConfigResult.PreparationFailure(src.name, "Ambiguous key: matches INLINE, inline."),
+        )
+      }
+    }
+
+    "caseInsensitive" - {
+      "ambiguous" - {
+        val s = ConfigSource.manual[Id]("S")("foo" -> "1", "FOO" -> "2").caseInsensitive
+        assertEq(
+          ConfigDef.need[String]("foo").run(s),
+          ConfigResult.QueryFailure(
+            Map(Key("foo") -> Some((s.name, Lookup.Error("Ambiguous key: matches FOO, foo.", None)))),
+            Set.empty,
+            Vector(s.name),
+          ),
+        )
+      }
+
+      "customLookup" - {
+        val s = srcE.caseInsensitive
+        assertEq(
+          ConfigDef.get[String]("x").run(s),
+          ConfigResult.QueryFailure(
+            Map(Key("x") -> Some((s.name, Lookup.Error("This source is fake!", None)))),
+            Set.empty,
+            Vector(s.name),
+          ),
+        )
+      }
+
+      "explicitNone" - {
+        val s1 = ConfigSource.manualOptions[Id]("S1")("Ab" -> None).caseInsensitive
+        val s2 = ConfigSource.manual[Id]("S2")("ab" -> "from-s2")
+        assertEq(ConfigDef.get[String]("ab").run(s1 > s2), ConfigResult.Success(Option.empty[String]))
       }
     }
 

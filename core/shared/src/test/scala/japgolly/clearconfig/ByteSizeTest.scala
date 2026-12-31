@@ -1,13 +1,11 @@
 package japgolly.clearconfig
 
-import cats.Eq
+import cats.{Id, Order}
 import cats.instances.all._
 import japgolly.microlibs.testutil.TestUtil._
 import utest._
 
 object ByteSizeTest extends TestSuite {
-
-  private implicit val eqByteSize: Eq[ByteSize] = Eq.fromUniversalEquals
 
   private def testOk(input: String, expected: Long): Unit =
     assertEq(input, ByteSize.parse(input), Right(ByteSize(expected)))
@@ -179,6 +177,101 @@ object ByteSizeTest extends TestSuite {
       testBad("1 ZiB", "overflow")
       testBad("1 YB", "overflow")
       testBad("1 YiB", "overflow")
+    }
+
+    "helpers" - {
+      assertEq(ByteSize.Zero, ByteSize(0L))
+      assertEq(ByteSize.kb(2), ByteSize(2_000L))
+      assertEq(ByteSize.mb(3), ByteSize(3_000_000L))
+      assertEq(ByteSize.gb(4), ByteSize(4_000_000_000L))
+      assertEq(ByteSize.tb(5), ByteSize(5_000_000_000_000L))
+      assertEq(ByteSize.pb(6), ByteSize(6_000_000_000_000_000L))
+      assertEq(ByteSize.eb(7), ByteSize(7_000_000_000_000_000_000L))
+      assertEq(ByteSize.kib(2), ByteSize(2_048L))
+      assertEq(ByteSize.mib(3), ByteSize(3L * 1024L * 1024L))
+      assertEq(ByteSize.gib(4), ByteSize(4L * 1024L * 1024L * 1024L))
+      assertEq(ByteSize.tib(5), ByteSize(5L * 1024L * 1024L * 1024L * 1024L))
+      assertEq(ByteSize.pib(6), ByteSize(6L * 1024L * 1024L * 1024L * 1024L * 1024L))
+      assertEq(ByteSize.eib(7), ByteSize(7L * 1024L * 1024L * 1024L * 1024L * 1024L * 1024L))
+    }
+
+    "typeclasses" - {
+      assert(Ordering[ByteSize].lt(ByteSize.kb(1), ByteSize.kib(1)))
+      assert(Order[ByteSize].lt(ByteSize.kb(1), ByteSize.kib(1)))
+
+      val cfg = ConfigDef.need[ByteSize]("limit").ensure_>=(ByteSize.kib(1)).ensure_<=(ByteSize.mb(10))
+      val ok  = ConfigSource.manual[Id]("S")("limit" -> "5 MB")
+      val low = ConfigSource.manual[Id]("S")("limit" -> "500 B")
+      assertEq(cfg.run(ok).toEither, Right(ByteSize.mb(5)))
+      assert(cfg.run(low).toEither.isLeft)
+    }
+
+    "asStr" - {
+      "auto" - {
+        assertEq(ByteSize.Zero.asStr, "0 B")
+        assertEq(ByteSize(512).asStr, "512 B")
+        assertEq(ByteSize(999).asStr, "999 B")
+        assertEq(ByteSize.kb(1).asStr, "1 KB")
+        assertEq(ByteSize.kib(1).asStr, "1 KiB")
+        assertEq(ByteSize(1_500).asStr, "1.5 KB")
+        assertEq(ByteSize(1_536).asStr, "1.5 KiB")
+        assertEq(ByteSize.mb(128).asStr, "128 MB")
+        assertEq(ByteSize.mib(64).asStr, "64 MiB")
+        assertEq(ByteSize(1_572_864).asStr, "1.5 MiB")
+        assertEq(ByteSize(1_500_000).asStr, "1.5 MB")
+        assertEq(ByteSize.gb(2).asStr, "2 GB")
+        assertEq(ByteSize.gib(2).asStr, "2 GiB")
+        assertEq(ByteSize.tb(3).asStr, "3 TB")
+        assertEq(ByteSize.tib(3).asStr, "3 TiB")
+        assertEq(ByteSize.pb(4).asStr, "4 PB")
+        assertEq(ByteSize.pib(4).asStr, "4 PiB")
+        assertEq(ByteSize.eb(9).asStr, "9 EB")
+        assertEq(ByteSize.eib(7).asStr, "7 EiB")
+        assertEq(ByteSize(1_234_567).asStr, "1.23 MB")
+        assertEq(ByteSize(1_234_567).asStr(3), "1.235 MB")
+        assertEq(ByteSize(1_234_567).asStr(0), "1 MB")
+        assertEq(ByteSize(999_999).asStr, "1 MB")
+        assertEq(ByteSize(1_024_000).asStr, "1000 KiB")
+        assertEq(ByteSize(128_000).asStr, "128 KB")
+        assertEq(ByteSize(-1024).asStr, "-1 KiB")
+      }
+
+      "si" - {
+        assertEq(ByteSize.Zero.asStrSI, "0 B")
+        assertEq(ByteSize(999).asStrSI, "999 B")
+        assertEq(ByteSize.kib(1).asStrSI, "1.02 KB")
+        assertEq(ByteSize.kib(1).asStrSI(3), "1.024 KB")
+        assertEq(ByteSize.mib(64).asStrSI, "67.11 MB")
+        assertEq(ByteSize(999_999).asStrSI, "1 MB")
+      }
+
+      "iec" - {
+        assertEq(ByteSize.Zero.asStrIEC, "0 B")
+        assertEq(ByteSize(1023).asStrIEC, "1023 B")
+        assertEq(ByteSize.kb(1).asStrIEC, "1000 B")
+        assertEq(ByteSize.mb(128).asStrIEC, "122.07 MiB")
+        assertEq(ByteSize(1_048_575).asStrIEC, "1 MiB")
+      }
+
+      "roundTrip" - {
+        val exactSizes = List(
+          ByteSize.Zero,
+          ByteSize(42),
+          ByteSize.kb(1),
+          ByteSize.kib(1),
+          ByteSize(1_500),
+          ByteSize(1_536),
+          ByteSize.mb(128),
+          ByteSize.mib(64),
+          ByteSize(1_572_864),
+          ByteSize.gb(3),
+          ByteSize.gib(3),
+          ByteSize.eb(9),
+          ByteSize.eib(7),
+        )
+        for (bs <- exactSizes)
+          assertEq(bs.asStr, ByteSize.parse(bs.asStr), Right(bs))
+      }
     }
 
   }

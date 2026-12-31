@@ -23,11 +23,14 @@ trait StoreObjectJs extends StoreObject {
   }
 
   final def ofJsObject[F[_]](o: js.Object)(implicit F: Applicative[F]): Store[F] =
-    apply(F.point {
+    ofOptionMap[F] {
       o.asInstanceOf[js.Dictionary[Any]]
-      .iterator
-      .map { case (k, v) => Key(k) -> ("" + v) }
-      .toMap
-    })
+        .iterator
+        .collect {
+          case (k, v) if !js.isUndefined(v) =>
+            k -> (if (v == null) None else Some("" + v))
+        }
+        .toMap
+    }
 
 }

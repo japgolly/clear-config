@@ -20,30 +20,52 @@ final class Store[F[_]](val allValues: F[Map[Key, Option[String]]],
            keyNorm : Option[Key => Key])(implicit F: Applicative[F]) =
     this(all.map(_.mapValuesNow(Some(_))), lookup, queryMap, keyNorm, F.pure(Map.empty))
 
-  val all: F[Map[Key, String]] =
+  lazy val all: F[Map[Key, String]] =
     allValues.map(_.collect { case (k, Some(v)) => k -> v })
 
-  def apply(key: Key): F[Lookup] =
-    keyNorm match {
+  private lazy val normIndex: Option[(Key => Key, F[Map[Key, Vector[(Key, Option[String])]]])] =
+    keyNorm.map { n =>
+      val idx = allValues.map { m =>
+        m.toVector
+          .sortBy(_._1.value)
+          .groupBy(kv => n(kv._1))
+      }
+      (n, idx)
+    }
+
+  def apply(key: Key): F[Lookup] = {
+    val candidates = queryMap(key)
+    normIndex match {
       case None =>
-        queryMap(key)
+        candidates
           .traverse(lookup)
           .map(_.find(_ != Lookup.NotFound) getOrElse Lookup.NotFound)
 
-      case Some(n) =>
-        allValues.map(m =>
-          // quadratic but will never be large
-          queryMap(key)
+      case Some((n, fIndex)) =>
+        F.map2(fIndex, candidates.traverse(lookup)) { (index, lookupResults) =>
+          candidates
             .iterator
-            .map(n)
-            .map(q => m.find(kv => n(kv._1) == q))
-            .firstDefined match {
-            case Some((k, Some(v))) => Lookup.Found(k, v)
-            case Some((k, None))    => Lookup.ExplicitNone(k)
-            case None               => Lookup.NotFound
-          }
-        )
+            .zip(lookupResults.iterator)
+            .map { case (q, directLookup) =>
+              directLookup match {
+                case err: Lookup.Error => err
+                case _ =>
+                  index.get(n(q)) match {
+                    case Some(Vector((k, Some(v)))) => Lookup.Found(k, v)
+                    case Some(Vector((k, None)))    => Lookup.ExplicitNone(k)
+                    case Some(many) if many.size > 1 =>
+                      val keys = many.iterator.map(_._1.value).mkString(", ")
+                      Lookup.Error(s"Ambiguous key: matches $keys.", None)
+                    case _ =>
+                      directLookup
+                  }
+              }
+            }
+            .find(_ != Lookup.NotFound)
+            .getOrElse(Lookup.NotFound)
+        }
     }
+  }
 
   private def copy(allValues: F[Map[Key, Option[String]]] = self.allValues,
                    lookup: Key => F[Lookup] = self.lookup,
@@ -51,6 +73,20 @@ final class Store[F[_]](val allValues: F[Map[Key, Option[String]]],
                    keyNorm: Option[Key => Key] = self.keyNorm,
                    keyDeps: F[Map[Key, Set[Key]]] = self.keyDeps): Store[F] =
     new Store(allValues, lookup, queryMap, keyNorm, keyDeps)
+
+  private[internals] def withOptionMap(
+    newValues: Map[Key, Option[String]],
+    newDeps: Map[Key, Set[Key]],
+  ): Store[F] =
+    copy(
+      allValues = F.pure(newValues),
+      lookup    = k => F.pure(newValues.get(k) match {
+        case Some(Some(v)) => Lookup.Found(k, v)
+        case Some(None)    => Lookup.ExplicitNone(k)
+        case None          => Lookup.NotFound
+      }),
+      keyDeps   = F.pure(newDeps),
+    )
 
   /** Expands each key query into multiple, and chooses the first that returns a result. */
   def mapKeyQueries(f: Key => List[Key]): Store[F] =
@@ -61,8 +97,8 @@ final class Store[F[_]](val allValues: F[Map[Key, Option[String]]],
 
   def mapValues(f: (Key, String) => String): Store[F] =
     copy(
-      lookup = self(_).map {
-        case Lookup.Found(k, v)                                             => Lookup.Found(k, f(k, v))
+      lookup = k => self.lookup(k).map {
+        case Lookup.Found(k2, v)                                            => Lookup.Found(k2, f(k2, v))
         case l@(Lookup.NotFound | _: Lookup.ExplicitNone | _: Lookup.Error) => l
       },
       allValues = self.allValues.map(_.mapEntriesNow((k, ov) => k -> ov.map(f(k, _)))))
@@ -111,25 +147,34 @@ trait StoreObject {
   }
 
   private def propsToMap(p: Properties): Map[Key, String] =
-    p.keys().asScala.map { kx =>
-      val k = "" + kx
-      Key(k) -> p.getProperty(k)
-    }.toMap
+    p.synchronized {
+      val b = Map.newBuilder[Key, String]
+      for (k <- p.stringPropertyNames().asScala) {
+        val v = p.getProperty(k)
+        if (v != null) {
+          b += ((Key(k), v))
+          ()
+        }
+      }
+      b.result()
+    }
 
   final def ofJavaProps[F[_]](p: Properties)(implicit F: Applicative[F]): Store[F] = {
     lazy val m = propsToMap(p)
     apply(F.point(m))
   }
 
+  private[internals] def parseJavaProps(is: InputStream, close: Boolean = true): Map[Key, String] =
+    try {
+      val p = new Properties()
+      p.load(is)
+      propsToMap(p)
+    } finally
+      if (close)
+        is.close()
+
   final def ofJavaPropsFromInputStream[F[_]](is: InputStream, close: Boolean = true)(implicit F: Applicative[F]): Store[F] = {
-    lazy val m =
-      try {
-        val p = new Properties()
-        p.load(is)
-        propsToMap(p)
-      } finally
-        if (close)
-          is.close()
+    lazy val m = parseJavaProps(is, close)
     apply(F.point(m))
   }
 
